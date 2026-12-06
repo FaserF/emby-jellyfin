@@ -131,6 +131,7 @@ Because Jellyfin natively inherits Emby's XML/NFO parsing structure, `SyncEmbyLi
 ### 2. Dynamic Multi-Version Quality, Audio Track & Subtitle Selection
 
 `EmbyMediaSourceProvider` dynamically queries the remote Emby server at playback time:
+
 - **Multi-Version Resolution:** Supports items with multiple files (e.g. 4K UHD Remux, 1080p, 720p).
 - **Audio Stream Picker:** Exposes all audio container streams with accurate channel counts (Stereo 2.0, 5.1 Surround, 7.1 TrueHD), codec tags, and language metadata.
 - **External Subtitles:** Delivers text subtitles (SRT, VTT) directly to Jellyfin clients via zero-latency HTTP streaming URLs.
@@ -140,6 +141,7 @@ Because Jellyfin natively inherits Emby's XML/NFO parsing structure, `SyncEmbyLi
 ### 3. Native "Emby Web" Direct Link Button
 
 `EmbyExternalUrlProvider` implements Jellyfin's native `IExternalUrlProvider` interface. For any federated item:
+
 - A prominent **Emby Web** button appears in the **Links** section of the Jellyfin Web and Mobile detail views.
 - Clicking the link opens the item directly in the remote Emby web client (`https://emby.example.com/web/index.html#!/item?id=...`).
 
@@ -148,6 +150,7 @@ Because Jellyfin natively inherits Emby's XML/NFO parsing structure, `SyncEmbyLi
 ### 4. Remote Emby Server Protection & Rate-Limiting
 
 Designed specifically for sensitive peer servers, the plugin includes multi-tiered rate limiting:
+
 - **`EnableIncrementalSync`**: Queries Emby using `MinDateLastSaved`. Only items created or modified since the last synchronization are fetched.
 - **`SyncIntervalHours`**: Configurable sync interval (e.g. every 24 hours) to prevent frequent polling.
 - **`ApiRequestDelayMs`**: Enforces a configurable millisecond sleep (default: `50ms`) between API requests to prevent triggering rate-limiters or web application firewalls.
@@ -165,6 +168,7 @@ Designed specifically for sensitive peer servers, the plugin includes multi-tier
 ### 6. Intelligent Seerr / Jellyseerr / Overseerr Request Guard
 
 Prevents duplicate downloads and saves local disk storage:
+
 1. Jellyseerr forwards media request webhooks to `/api/embyPlugin/webhook/seerr`.
 2. The plugin checks the remote Emby server via TMDb or TVDb ID.
 3. If already available, the request is automatically **declined/canceled in Seerr** with a direct link to the Emby stream.
@@ -182,6 +186,7 @@ Prevents duplicate downloads and saves local disk storage:
 ### 8. Item Blacklist & `.embyignore` Protection
 
 Permanently prevent unrequested or unwanted items from being synchronized:
+
 - **Host `.embyignore` File:** Place a `.embyignore` file inside your storage path (e.g. `/data/emby/.embyignore`). Supports TMDb IDs, Emby IDs, or titles.
 - **Dashboard Blacklist:** Enter comma-separated TMDb IDs in the plugin settings (`ExcludedTmdbIds`).
 
@@ -216,7 +221,7 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 | **`EnableMoviesFederation`** | `bool` | `true` | Synchronize movies catalog into `/data/emby/movies`. |
 | **`EnableSeriesFederation`** | `bool` | `true` | Synchronize TV series & episodes into `/data/emby/tv`. |
 | **`AttachToExistingLibraries`** | `bool` | `false` | Merge Emby paths into existing default `Filme` / `Serien` libraries. |
-| **`CreateDedicatedEmbyLibraries`**| `bool` | `true` | Create dedicated `Filme (Emby)` and `Serien (Emby)` libraries. |
+| **`CreateDedicatedEmbyLibraries`** | `bool` | `true` | Create dedicated `Filme (Emby)` and `Serien (Emby)` libraries. |
 | **`TargetMoviesLibraryName`** | `string` | `"Filme (Emby)"` | Target Jellyfin library name for movies. |
 | **`TargetSeriesLibraryName`** | `string` | `"Serien (Emby)"` | Target Jellyfin library name for TV shows. |
 | **`StrmLibraryPath`** | `string` | `"/data/emby"` | On-disk root directory for `.strm` and `.nfo` files. |
@@ -228,14 +233,14 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 | **`SeerrUrl`** | `string` | `"http://jellyseerr:5055"` | URL to Jellyseerr / Overseerr instance for request cancellation. |
 | **`SeerrApiKey`** | `string` | `""` | Seerr API Key with administrative permissions. |
 | **`SonarrUrl` / `RadarrUrl`** | `string` | `""` | URLs to Sonarr and Radarr instances. |
-| **`SonarrApiKey` / `RadarrApiKey`**| `string` | `""` | API keys to clean up pending Arr monitoring entries. |
+| **`SonarrApiKey` / `RadarrApiKey`** | `string` | `""` | API keys to clean up pending Arr monitoring entries. |
 | **`ExcludedTmdbIds`** | `string` | `""` | Comma-separated TMDb IDs to permanently blacklist from syncing. |
 | **`SyncIntervalHours`** | `int` | `24` | Default scheduled interval in hours between full library synchronizations. |
 | **`EnableIncrementalSync`** | `bool` | `true` | Fetch only items modified since `LastSyncUtc` (`MinDateLastSaved`). |
 | **`ApiRequestDelayMs`** | `int` | `50` | Milliseconds to pause between remote Emby API calls. |
 | **`LastSyncUtc`** | `DateTime?` | `null` | Timestamp of the last successful synchronization. |
 | **`LastSyncItemCount`** | `int` | `0` | Count of media items checked during the last sync. |
-| **`EnablePublicFallbackForUnlinkedUsers`**| `bool` | `true` | Allow unlinked Jellyfin users to stream via the shared Emby account. |
+| **`EnablePublicFallbackForUnlinkedUsers`** | `bool` | `true` | Allow unlinked Jellyfin users to stream via the shared Emby account. |
 | **`PrimaryJellyfinUser`** | `string` | `""` | Jellyfin username bound to the primary Emby credentials. |
 
 ---
@@ -304,15 +309,18 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 ## 📦 Installation & Deployment
 
 ### Option A: Via Jellyfin Plugin Repository (Recommended)
+
 1. In the Jellyfin Dashboard, navigate to **Plugins** $\rightarrow$ **Repositories**.
 2. Click **+** and add:
-   * **Repository Name**: `Emby Federation Plugin`
-   * **Repository URL**: `https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/manifest.json`
+   - **Repository Name**: `Emby Federation Plugin`
+   - **Repository URL**: `https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/manifest.json`
 3. Go to the **Catalog** tab, select **Emby Federation & Bridge**, and click **Install**.
 4. Restart your Jellyfin server.
 
 ### Option B: Zero-Secret Docker Environment Variables
+
 Configure the plugin completely headless without entering credentials into the Web UI:
+
 ```yaml
 services:
   jellyfin:
@@ -327,6 +335,7 @@ services:
 ```
 
 ### Option C: Manual Compilation (.NET 10 SDK)
+
 ```bash
 # Build the plugin DLL
 dotnet build -c Release Jellyfin.Plugin.Emby/Jellyfin.Plugin.Emby.csproj
