@@ -5,7 +5,9 @@ using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
+using Jellyfin.Plugin.Emby.Providers;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -15,6 +17,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILibraryManager _libraryManager;
+    private readonly IMediaSourceManager _mediaSourceManager;
+    private readonly IMediaStreamRepository _mediaStreamRepository;
+    private readonly EmbyMediaSourceProvider _mediaSourceProvider;
     private readonly ILogger<SyncEmbyLibraryTask> _logger;
     private readonly ILoggerFactory _loggerFactory;
 
@@ -23,11 +28,17 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public SyncEmbyLibraryTask(
         IHttpClientFactory httpClientFactory,
         ILibraryManager libraryManager,
+        IMediaSourceManager mediaSourceManager,
+        IMediaStreamRepository mediaStreamRepository,
+        EmbyMediaSourceProvider mediaSourceProvider,
         ILogger<SyncEmbyLibraryTask> logger,
         ILoggerFactory loggerFactory)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
+        _mediaSourceManager = mediaSourceManager;
+        _mediaStreamRepository = mediaStreamRepository;
+        _mediaSourceProvider = mediaSourceProvider;
         _logger = logger;
         _loggerFactory = loggerFactory;
     }
@@ -61,7 +72,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
         var changes = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager).ConfigureAwait(false);
-        if (changes > 0)
+        var streamUpdates = await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
+            _libraryManager,
+            _mediaSourceManager,
+            _mediaStreamRepository,
+            _mediaSourceProvider,
+            _logger,
+            cancellationToken).ConfigureAwait(false);
+        if (changes > 0 || streamUpdates > 0)
         {
             _libraryManager.QueueLibraryScan();
             await TriggerSeerrScanAsync(client.HttpClient, config, _logger, cancellationToken).ConfigureAwait(false);

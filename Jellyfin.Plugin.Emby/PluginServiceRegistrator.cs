@@ -1,6 +1,10 @@
+using Jellyfin.Plugin.Emby.Channels;
+using Jellyfin.Plugin.Emby.Filters;
 using Jellyfin.Plugin.Emby.Providers;
 using Jellyfin.Plugin.Emby.Services;
+using Jellyfin.Plugin.Emby.Virtual;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Controller.Providers;
@@ -13,8 +17,17 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddHttpClient("Emby");
+        serviceCollection.AddSingleton<EmbyVirtualStore>();
         serviceCollection.AddHostedService<EmbyStartupService>();
-        serviceCollection.AddSingleton<IMediaSourceProvider, EmbyMediaSourceProvider>();
+        serviceCollection.AddHostedService<EmbyHomeSectionsService>();
+        serviceCollection.AddSingleton<IChannel, EmbyChannel>();
+        serviceCollection.AddSingleton<EmbyMediaSourceProvider>();
+        serviceCollection.AddSingleton<IMediaSourceProvider>(sp => sp.GetRequiredService<EmbyMediaSourceProvider>());
         serviceCollection.AddSingleton<IExternalUrlProvider, EmbyExternalUrlProvider>();
+        serviceCollection.AddSingleton<EmbyVirtualActionFilter>();
+        serviceCollection.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options =>
+        {
+            options.Filters.AddService<EmbyVirtualActionFilter>();
+        });
     }
 }

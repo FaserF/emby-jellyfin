@@ -5,7 +5,10 @@ using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.ScheduledTasks;
+using Jellyfin.Plugin.Emby.Virtual;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Querying;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -23,19 +26,22 @@ public class EmbyPluginController : ControllerBase
     private readonly ILogger<EmbyPluginController> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IUserManager? _userManager;
+    private readonly EmbyVirtualStore? _virtualStore;
 
     public EmbyPluginController(
         IHttpClientFactory httpClientFactory,
         ILibraryManager libraryManager,
         ILogger<EmbyPluginController> logger,
         ILoggerFactory loggerFactory,
-        IUserManager? userManager = null)
+        IUserManager? userManager = null,
+        EmbyVirtualStore? virtualStore = null)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
         _logger = logger;
         _loggerFactory = loggerFactory;
         _userManager = userManager;
+        _virtualStore = virtualStore;
     }
 
     private static PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -685,6 +691,37 @@ public class EmbyPluginController : ControllerBase
             sonarr = sonarrDetails,
             radarr = radarrDetails
         });
+    }
+
+    [HttpGet("sections/{sectionId}")]
+    public async Task<ActionResult> GetHomeSectionItems(
+        [FromRoute] string sectionId,
+        [FromQuery] string? userId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_virtualStore == null)
+        {
+            return Ok(new QueryResult<BaseItemDto>(Array.Empty<BaseItemDto>()));
+        }
+
+        using var client = CreateClient();
+        var (baseUrl, token, _, srvId) = await client.EnsureAuthenticatedAsync(userId, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+        {
+            return Ok(new QueryResult<BaseItemDto>(Array.Empty<BaseItemDto>()));
+        }
+
+        var items = sectionId switch
+        {
+            "latest-movies" => await client.GetItemsAsync("Movie", limit: 20, sortBy: "DateCreated", sortOrder: "Descending", jellyfinUserOrId: userId, cancellationToken: cancellationToken).ConfigureAwait(false),
+            "latest-series" => await client.GetItemsAsync("Series", limit: 20, sortBy: "DateCreated", sortOrder: "Descending", jellyfinUserOrId: userId, cancellationToken: cancellationToken).ConfigureAwait(false),
+            "continue" => await client.GetItemsAsync("Movie,Episode", limit: 20, sortBy: "DatePlayed", sortOrder: "Descending", filters: "IsResumable", jellyfinUserOrId: userId, cancellationToken: cancellationToken).ConfigureAwait(false),
+            _ => new List<Models.EmbyItemDto>()
+        };
+
+        var config = Config;
+        var dtos = items.Select(i => _virtualStore.ToBaseItemDto(_virtualStore.Register(i), config, srvId)).ToArray();
+        return Ok(new QueryResult<BaseItemDto>(dtos));
     }
 }
 

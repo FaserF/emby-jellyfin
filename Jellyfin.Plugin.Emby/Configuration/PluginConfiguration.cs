@@ -43,6 +43,10 @@ public class PluginConfiguration : BasePluginConfiguration
         ApiRequestDelayMs = 50;
         LastSyncUtc = null;
         LastSyncItemCount = 0;
+        EnableVirtualMode = false;
+        EnableVirtualGlobalSearch = true;
+        VirtualSearchTimeoutMs = 1200;
+        EnableHomeScreenSections = true;
         UserAccounts = new List<EmbyUserAccountEntry>();
     }
 
@@ -88,6 +92,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public int ApiRequestDelayMs { get; set; }
     public DateTime? LastSyncUtc { get; set; }
     public int LastSyncItemCount { get; set; }
+
+    public bool EnableVirtualMode { get; set; }
+    public bool EnableVirtualGlobalSearch { get; set; }
+    public int VirtualSearchTimeoutMs { get; set; }
+    public bool EnableHomeScreenSections { get; set; }
 
     public List<EmbyUserAccountEntry> UserAccounts { get; set; }
 

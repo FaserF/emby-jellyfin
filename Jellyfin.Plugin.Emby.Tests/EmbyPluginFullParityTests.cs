@@ -256,4 +256,46 @@ public class EmbyPluginFullParityTests
         nfo.Should().Contain("<uniqueid type=\"tvdb\" default=\"true\">349232</uniqueid>");
         nfo.Should().Contain("<uniqueid type=\"tmdb\">62085</uniqueid>");
     }
+
+    [Fact]
+    public void FormatMovieNfo_MapsFullMetadataOneToOne()
+    {
+        var item = new EmbyItemDto
+        {
+            Id = "9001",
+            Name = "Inception",
+            OriginalTitle = "Inception",
+            ForcedSortName = "Inception 2010",
+            ProductionYear = 2010,
+            PremiereDate = new DateTime(2010, 7, 16, 0, 0, 0, DateTimeKind.Utc),
+            CommunityRating = 8.8f,
+            CriticRating = 87f,
+            OfficialRating = "FSK 12",
+            RunTimeTicks = 88_800_000_000L,
+            Taglines = new List<string> { "Your mind is the scene of the crime." },
+            Tags = new List<string> { "Heist", "Sci-Fi" },
+            Studios = new List<EmbyStudioDto> { new() { Name = "Warner Bros." } },
+            People = new List<EmbyPersonDto>
+            {
+                new() { Name = "Christopher Nolan", Type = "Director" },
+                new() { Name = "Leonardo DiCaprio", Type = "Actor", Role = "Dom Cobb" }
+            },
+            ProviderIds = new Dictionary<string, string> { { "Tmdb", "27205" } }
+        };
+
+        var nfo = SyncEmbyLibraryTask.FormatMovieNfo(item, "https://emby.example.com", "srv123");
+        nfo.Should().Contain("<originaltitle>Inception</originaltitle>");
+        nfo.Should().Contain("<sorttitle>Inception 2010</sorttitle>");
+        nfo.Should().Contain("<premiered>2010-07-16</premiered>");
+        nfo.Should().Contain("<rating>8.8</rating>");
+        nfo.Should().Contain("<criticrating>87</criticrating>");
+        nfo.Should().Contain("<mpaa>FSK 12</mpaa>");
+        nfo.Should().Contain("<runtime>148</runtime>");
+        nfo.Should().Contain("<tagline>Your mind is the scene of the crime.</tagline>");
+        nfo.Should().Contain("<tag>Heist</tag>");
+        nfo.Should().Contain("<studio>Warner Bros.</studio>");
+        nfo.Should().Contain("<director>Christopher Nolan</director>");
+        nfo.Should().Contain("<name>Leonardo DiCaprio</name>");
+        nfo.Should().Contain("<role>Dom Cobb</role>");
+    }
 }

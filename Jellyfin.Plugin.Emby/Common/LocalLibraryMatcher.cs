@@ -134,8 +134,16 @@ public static class LocalLibraryMatcher
         return list.ToList();
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime CachedUtc, List<LocalMediaInfo> Items)> ScanCache = new(StringComparer.OrdinalIgnoreCase);
+
     public static List<LocalMediaInfo> ScanLocalSeries(List<string> locations, ILogger logger)
     {
+        var cacheKey = "series|" + string.Join("|", locations.OrderBy(l => l, StringComparer.OrdinalIgnoreCase));
+        if (ScanCache.TryGetValue(cacheKey, out var cached) && (DateTime.UtcNow - cached.CachedUtc).TotalMinutes < 30)
+        {
+            return cached.Items;
+        }
+
         var result = new List<LocalMediaInfo>();
         foreach (var loc in locations)
         {
@@ -211,11 +219,18 @@ public static class LocalLibraryMatcher
             }
         }
 
+        ScanCache[cacheKey] = (DateTime.UtcNow, result);
         return result;
     }
 
     public static List<LocalMediaInfo> ScanLocalMovies(List<string> locations, ILogger logger)
     {
+        var cacheKey = "movies|" + string.Join("|", locations.OrderBy(l => l, StringComparer.OrdinalIgnoreCase));
+        if (ScanCache.TryGetValue(cacheKey, out var cached) && (DateTime.UtcNow - cached.CachedUtc).TotalMinutes < 30)
+        {
+            return cached.Items;
+        }
+
         var result = new List<LocalMediaInfo>();
         foreach (var loc in locations)
         {
@@ -244,8 +259,8 @@ public static class LocalLibraryMatcher
                             info.Year = y;
                         }
 
-                        // Check if any video file exists in this directory or subdirectories
-                        var hasVideo = Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+                        // Check top-level files first to avoid recursive Google Drive FUSE walks
+                        var hasVideo = Directory.EnumerateFiles(dir, "*.*", SearchOption.TopDirectoryOnly)
                             .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
 
                         if (!hasVideo)
@@ -297,6 +312,7 @@ public static class LocalLibraryMatcher
             }
         }
 
+        ScanCache[cacheKey] = (DateTime.UtcNow, result);
         return result;
     }
 

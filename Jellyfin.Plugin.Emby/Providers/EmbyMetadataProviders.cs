@@ -1,4 +1,7 @@
+using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Emby.Api;
+using Jellyfin.Plugin.Emby.Models;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Providers;
@@ -7,6 +10,89 @@ using MediaBrowser.Model.Providers;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Emby.Providers;
+
+internal static class EmbyMetadataMapper
+{
+    internal static void ApplyCommonMetadata<T>(EmbyItemDto item, T target, MetadataResult<T> result)
+        where T : BaseItem
+    {
+        target.ForcedSortName = !string.IsNullOrWhiteSpace(item.ForcedSortName)
+            ? item.ForcedSortName
+            : item.SortName;
+        target.CriticRating = item.CriticRating;
+        target.CustomRating = item.CustomRating;
+
+        if (item.Genres != null)
+        {
+            foreach (var g in item.Genres.Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                target.AddGenre(g.Trim());
+            }
+        }
+
+        if (item.Tags != null)
+        {
+            foreach (var tag in item.Tags.Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                target.AddTag(tag.Trim());
+            }
+        }
+
+        if (item.Studios != null)
+        {
+            foreach (var studio in item.Studios.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
+            {
+                target.AddStudio(studio.Name.Trim());
+            }
+        }
+
+        if (item.People != null)
+        {
+            foreach (var p in item.People.Where(x => !string.IsNullOrWhiteSpace(x.Name)))
+            {
+                result.AddPerson(new PersonInfo
+                {
+                    Name = p.Name.Trim(),
+                    Role = p.Role,
+                    Type = MapPersonKind(p.Type)
+                });
+            }
+        }
+
+        if (item.GetProviderId("Tmdb") is { } tmdb)
+        {
+            target.SetProviderId(MetadataProvider.Tmdb, tmdb);
+        }
+
+        if (item.GetProviderId("Imdb") is { } imdb)
+        {
+            target.SetProviderId(MetadataProvider.Imdb, imdb);
+        }
+
+        if (item.GetProviderId("Tvdb") is { } tvdb)
+        {
+            target.SetProviderId(MetadataProvider.Tvdb, tvdb);
+        }
+    }
+
+    internal static PersonKind MapPersonKind(string? type) => type?.Trim().ToLowerInvariant() switch
+    {
+        "director" => PersonKind.Director,
+        "writer" => PersonKind.Writer,
+        "producer" => PersonKind.Producer,
+        "composer" => PersonKind.Composer,
+        "gueststar" => PersonKind.GuestStar,
+        _ => PersonKind.Actor
+    };
+
+    internal static SeriesStatus? MapSeriesStatus(string? status) => status?.Trim().ToLowerInvariant() switch
+    {
+        "continuing" => SeriesStatus.Continuing,
+        "ended" => SeriesStatus.Ended,
+        "unreleased" => SeriesStatus.Unreleased,
+        _ => null
+    };
+}
 
 public class EmbyMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHasOrder
 {
@@ -91,32 +177,12 @@ public class EmbyMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHas
             PremiereDate = item.PremiereDate,
             CommunityRating = item.CommunityRating,
             OfficialRating = item.OfficialRating,
-            RunTimeTicks = item.RunTimeTicks
+            RunTimeTicks = item.RunTimeTicks,
+            Tagline = item.Taglines?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))
         };
 
-        if (item.Genres != null)
-        {
-            foreach (var g in item.Genres)
-            {
-                movie.AddGenre(g);
-            }
-        }
-
         EmbyIdKeys.SetMovieId(movie, item.Id);
-        if (item.GetProviderId("Tmdb") is { } tmdb)
-        {
-            movie.SetProviderId(MetadataProvider.Tmdb, tmdb);
-        }
-
-        if (item.GetProviderId("Imdb") is { } imdb)
-        {
-            movie.SetProviderId(MetadataProvider.Imdb, imdb);
-        }
-
-        if (item.GetProviderId("Tvdb") is { } tvdb)
-        {
-            movie.SetProviderId(MetadataProvider.Tvdb, tvdb);
-        }
+        EmbyMetadataMapper.ApplyCommonMetadata(item, movie, result);
 
         result.Item = movie;
         result.HasMetadata = true;
@@ -172,32 +238,18 @@ public class EmbySeriesProvider : IRemoteMetadataProvider<Series, SeriesInfo>, I
             ProductionYear = item.ProductionYear,
             PremiereDate = item.PremiereDate,
             CommunityRating = item.CommunityRating,
-            OfficialRating = item.OfficialRating
+            OfficialRating = item.OfficialRating,
+            Status = EmbyMetadataMapper.MapSeriesStatus(item.Status),
+            AirTime = item.AirTime,
+            AirDays = item.AirDays?
+                .Select(d => Enum.TryParse<DayOfWeek>(d, true, out var dow) ? (DayOfWeek?)dow : null)
+                .Where(d => d.HasValue)
+                .Select(d => d!.Value)
+                .ToArray() ?? Array.Empty<DayOfWeek>()
         };
 
-        if (item.Genres != null)
-        {
-            foreach (var g in item.Genres)
-            {
-                series.AddGenre(g);
-            }
-        }
-
         EmbyIdKeys.SetSeriesId(series, item.Id);
-        if (item.GetProviderId("Tvdb") is { } tvdb)
-        {
-            series.SetProviderId(MetadataProvider.Tvdb, tvdb);
-        }
-
-        if (item.GetProviderId("Tmdb") is { } tmdb)
-        {
-            series.SetProviderId(MetadataProvider.Tmdb, tmdb);
-        }
-
-        if (item.GetProviderId("Imdb") is { } imdb)
-        {
-            series.SetProviderId(MetadataProvider.Imdb, imdb);
-        }
+        EmbyMetadataMapper.ApplyCommonMetadata(item, series, result);
 
         result.Item = series;
         result.HasMetadata = true;
@@ -247,30 +299,19 @@ public class EmbyEpisodeProvider : IRemoteMetadataProvider<Episode, EpisodeInfo>
         var ep = new Episode
         {
             Name = item.Name,
+            OriginalTitle = item.OriginalTitle,
             Overview = item.Overview,
             IndexNumber = item.IndexNumber ?? info.IndexNumber,
             ParentIndexNumber = item.ParentIndexNumber ?? info.ParentIndexNumber,
             PremiereDate = item.PremiereDate,
             ProductionYear = item.ProductionYear,
             CommunityRating = item.CommunityRating,
+            OfficialRating = item.OfficialRating,
             RunTimeTicks = item.RunTimeTicks
         };
 
         EmbyIdKeys.SetEpisodeId(ep, item.Id);
-        if (item.GetProviderId("Tvdb") is { } tvdb)
-        {
-            ep.SetProviderId(MetadataProvider.Tvdb, tvdb);
-        }
-
-        if (item.GetProviderId("Tmdb") is { } tmdb)
-        {
-            ep.SetProviderId(MetadataProvider.Tmdb, tmdb);
-        }
-
-        if (item.GetProviderId("Imdb") is { } imdb)
-        {
-            ep.SetProviderId(MetadataProvider.Imdb, imdb);
-        }
+        EmbyMetadataMapper.ApplyCommonMetadata(item, ep, result);
 
         result.Item = ep;
         result.HasMetadata = true;

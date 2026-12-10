@@ -58,6 +58,7 @@ public static class EmbyNfoFormatter
         }
 
         sb.AppendLine("  <tag>Emby-Federated</tag>");
+        AppendCommonMetadataXml(sb, item, isSeries: false);
 
         var colName = !string.IsNullOrWhiteSpace(item.CollectionName)
             ? item.CollectionName
@@ -118,6 +119,7 @@ public static class EmbyNfoFormatter
 
         sb.AppendLine($"  <uniqueid type=\"EmbySeries\">{WebUtility.HtmlEncode(item.Id)}</uniqueid>");
         sb.AppendLine("  <tag>Emby-Federated</tag>");
+        AppendCommonMetadataXml(sb, item, isSeries: true);
         sb.AppendLine("</tvshow>");
         return sb.ToString();
     }
@@ -154,6 +156,98 @@ public static class EmbyNfoFormatter
         AppendFileInfoXml(sb, item);
         sb.AppendLine("</episodedetails>");
         return sb.ToString();
+    }
+
+    private static void AppendCommonMetadataXml(StringBuilder sb, EmbyItemDto item, bool isSeries)
+    {
+        if (!string.IsNullOrWhiteSpace(item.OriginalTitle))
+        {
+            sb.AppendLine($"  <originaltitle>{WebUtility.HtmlEncode(item.OriginalTitle.Trim())}</originaltitle>");
+        }
+
+        var sortTitle = !string.IsNullOrWhiteSpace(item.ForcedSortName) ? item.ForcedSortName : item.SortName;
+        if (!string.IsNullOrWhiteSpace(sortTitle))
+        {
+            sb.AppendLine($"  <sorttitle>{WebUtility.HtmlEncode(sortTitle.Trim())}</sorttitle>");
+        }
+
+        if (item.PremiereDate.HasValue)
+        {
+            sb.AppendLine($"  <premiered>{item.PremiereDate.Value:yyyy-MM-dd}</premiered>");
+        }
+
+        if (item.CommunityRating.HasValue)
+        {
+            sb.AppendLine($"  <rating>{item.CommunityRating.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}</rating>");
+        }
+
+        if (item.CriticRating.HasValue)
+        {
+            sb.AppendLine($"  <criticrating>{item.CriticRating.Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}</criticrating>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.OfficialRating))
+        {
+            sb.AppendLine($"  <mpaa>{WebUtility.HtmlEncode(item.OfficialRating.Trim())}</mpaa>");
+        }
+
+        if (item.RunTimeTicks.HasValue && item.RunTimeTicks.Value > 0)
+        {
+            var minutes = Math.Max(1, (long)Math.Round(item.RunTimeTicks.Value / 600_000_000.0));
+            sb.AppendLine($"  <runtime>{minutes}</runtime>");
+        }
+
+        var tagline = item.Taglines?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
+        if (!string.IsNullOrWhiteSpace(tagline))
+        {
+            sb.AppendLine($"  <tagline>{WebUtility.HtmlEncode(tagline.Trim())}</tagline>");
+        }
+
+        if (item.Tags != null)
+        {
+            foreach (var t in item.Tags.Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                sb.AppendLine($"  <tag>{WebUtility.HtmlEncode(t.Trim())}</tag>");
+            }
+        }
+
+        if (item.Studios != null)
+        {
+            foreach (var st in item.Studios.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
+            {
+                sb.AppendLine($"  <studio>{WebUtility.HtmlEncode(st.Name.Trim())}</studio>");
+            }
+        }
+
+        if (item.People != null)
+        {
+            foreach (var p in item.People.Where(x => !string.IsNullOrWhiteSpace(x.Name)))
+            {
+                if (string.Equals(p.Type, "Director", StringComparison.OrdinalIgnoreCase))
+                {
+                    sb.AppendLine($"  <director>{WebUtility.HtmlEncode(p.Name.Trim())}</director>");
+                }
+                else if (string.Equals(p.Type, "Writer", StringComparison.OrdinalIgnoreCase))
+                {
+                    sb.AppendLine($"  <credits>{WebUtility.HtmlEncode(p.Name.Trim())}</credits>");
+                }
+                else
+                {
+                    sb.AppendLine("  <actor>");
+                    sb.AppendLine($"    <name>{WebUtility.HtmlEncode(p.Name.Trim())}</name>");
+                    if (!string.IsNullOrWhiteSpace(p.Role))
+                    {
+                        sb.AppendLine($"    <role>{WebUtility.HtmlEncode(p.Role.Trim())}</role>");
+                    }
+                    sb.AppendLine("  </actor>");
+                }
+            }
+        }
+
+        if (isSeries && !string.IsNullOrWhiteSpace(item.Status))
+        {
+            sb.AppendLine($"  <status>{WebUtility.HtmlEncode(item.Status.Trim())}</status>");
+        }
     }
 
     public static void AppendFileInfoXml(StringBuilder sb, EmbyItemDto item)
