@@ -31,7 +31,17 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
     private EmbyApiClient CreateClient() =>
         new(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
 
-    public bool Supports(BaseItem item) => item is Movie or Series or Season or Episode;
+    public bool Supports(BaseItem item)
+    {
+        if (item is not (Movie or Series or Season or Episode))
+        {
+            return false;
+        }
+
+        return EmbyIdKeys.GetItemId(item.ProviderIds) != null ||
+               EmbyIdKeys.ExtractItemIdFromPath(item.Path) != null ||
+               EmbyIdKeys.ExtractSeriesIdFromPath(item.Path) != null;
+    }
 
     public IEnumerable<ImageType> GetSupportedImages(BaseItem item)
     {
