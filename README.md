@@ -40,6 +40,7 @@
    - [8. Item Blacklist & `.embyignore` Protection](#8-item-blacklist--embyignore-protection)
    - [9. Dedicated or Merged Libraries with Auto-Provisioned Artwork](#9-dedicated-or-merged-libraries-with-auto-provisioned-artwork)
    - [10. Multi-User Account Mapping & Anonymous Fallback](#10-multi-user-account-mapping--anonymous-fallback)
+   - [11. Multi-Server Federation, Full-Download Queue & StreamHub Parity](#11-multi-server-federation-full-download-queue--streamhub-parity)
 4. [Complete Configuration Reference (`PluginConfiguration`)](#-complete-configuration-reference-pluginconfiguration)
 5. [Native Jellyfin Providers, Channels & Services](#-native-jellyfin-providers-channels--services)
 6. [Scheduled Tasks Reference](#-scheduled-tasks-reference)
@@ -205,6 +206,15 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 - **Multi-User Isolation:** Map individual Jellyfin users to their own personal Emby credentials (`EmbyUserAccountEntry`) for personalized playhead progress.
 - **Public Fallback:** Unlinked Jellyfin users can either fall back to the shared/primary Emby account (`EnablePublicFallbackForUnlinkedUsers = true`) or be restricted completely.
 
+### 11. Multi-Server Federation, Full-Download Queue & StreamHub Parity
+
+- **Multi-Emby-Server Profiles (`EmbyServerProfile`):** Connect multiple remote Emby servers with priority ordering, duplicate resolution, and multi-server stream aggregation in `EmbyMediaSourceProvider` and Seerr Guard.
+- **Configurable `Strm` vs. `FullDownload` Mode (`EmbyTransferService`):** Keep `.strm` pointers as the default or switch globally/per-server to resumable HTTP `206 Partial Content` local downloads (`.part` resume, atomic rename, automatic `.strm` cleanup).
+- **Intro / Outro / Recap Segments (`EmbyMediaSegmentProvider`):** Maps Emby `Chapters` / `MarkerType` (`IntroStart`, `IntroEnd`, `CreditsStart`, `Recap`) and `.nfo` markers to native Jellyfin `IMediaSegmentProvider` + `IChapterRepository`.
+- **Newznab & SABnzbd Arr Bridge (`EmbyArrBridgeController`):** Exposes `/api/embyPlugin/Newznab` and `/api/embyPlugin/Sabnzbd/api` for Prowlarr, Sonarr, and Radarr.
+- **Cloud / Rclone → `.strm` Migration (`EmbyRcloneMigrationService`):** Dry-run quality comparison (`WarnBetterQuality` for 4K/Remux/lossless audio), report inspection, and confirmed replacement.
+- **Storage Path Resolver & Inline `Season 00` Specials:** `/proc/mounts` remote/union mount detection with optional local NVMe symlink offloading (`EmbyStoragePathResolver`) and `<airsbefore_season>` / `<airsbefore_episode>` / `<airsafter_season>` NFO tags.
+
 ---
 
 ## ⚙️ Complete Configuration Reference (`PluginConfiguration`)
@@ -280,6 +290,12 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 | **`/api/embyPlugin/check-availability`** | `GET` | Anonymous | Checks if a TMDb, TVDb, or IMDb ID exists on the remote Emby server. |
 | **`/api/embyPlugin/webhook/seerr`** | `POST` | Anonymous | Webhook receiver for Jellyseerr / Overseerr media requests. |
 | **`/api/embyPlugin/stream/{id}`** | `GET` | Anonymous | HTTP Range streaming proxy with direct stream redirection fallback. |
+| **`/api/embyPlugin/servers`** | `GET` / `POST` | Admin | Lists or updates multi-server `EmbyServerProfile` entries and download settings. |
+| **`/api/embyPlugin/transfers`** | `GET` | Admin | Lists active, queued, completed, and failed full-download transfer jobs. |
+| **`/api/embyPlugin/transfers/enqueue`** | `POST` | Admin | Enqueues an on-demand resumable HTTP Range download for an Emby item. |
+| **`/api/embyPlugin/Newznab`** | `GET` | `ArrApiKey` | Newznab XML/RSS indexer endpoint (`caps`, `search`, `tvsearch`, `movie`, `get`). |
+| **`/api/embyPlugin/Sabnzbd/api`** | `GET` / `POST` | `ArrApiKey` | SABnzbd download-client emulation (`version`, `auth`, `addfile`, `queue`, `history`). |
+| **`/api/embyPlugin/Migration/{DryRun,Report,Execute}`** | `POST` / `GET` | Admin | Cloud/Rclone to `.strm` dry-run analysis and confirmed migration workflow. |
 
 ---
 

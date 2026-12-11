@@ -589,10 +589,10 @@ public sealed class FlexibleStringConverter : JsonConverter<string>
             case JsonTokenType.Null:
                 return null;
             default:
-            {
-                using var doc = JsonDocument.ParseValue(ref reader);
-                return doc.RootElement.GetRawText();
-            }
+                {
+                    using var doc = JsonDocument.ParseValue(ref reader);
+                    return doc.RootElement.GetRawText();
+                }
         }
     }
 

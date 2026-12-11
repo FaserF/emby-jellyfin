@@ -235,6 +235,31 @@
                         </div>
                     </details>
 
+                    <details style="margin-bottom:14px;background:rgba(255,255,255,0.03);border:1px solid #333;border-radius:8px;padding:10px 14px;">
+                        <summary style="cursor:pointer;font-weight:bold;font-size:15px;">🧩 StreamHub Parity: Arr Bridge, Media Segments &amp; Rclone Migration</summary>
+                        <div style="margin-top:14px;">
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                                <label class="emby-checkbox-label">
+                                    <input type="checkbox" is="emby-checkbox" id="chkEnableMediaSegments" />
+                                    <span>Enable Intro/Outro Media Segments &amp; Chapters</span>
+                                </label>
+                                <label class="emby-checkbox-label">
+                                    <input type="checkbox" is="emby-checkbox" id="chkEnableArrIndexer" />
+                                    <span>Enable Newznab &amp; SABnzbd Arr Bridge</span>
+                                </label>
+                            </div>
+                            <div class="inputContainer" style="margin-top:8px;">
+                                <label class="inputLabel" for="txtArrApiKey">Arr Bridge API Key (Newznab / SABnzbd)</label>
+                                <input is="emby-input" type="text" id="txtArrApiKey" placeholder="Auto-generated on first request" />
+                            </div>
+                            <div style="display:flex;gap:8px;align-items:center;margin-top:10px;">
+                                <input is="emby-input" type="text" id="txtMigSourceRoot" value="/data/cloud_pool" placeholder="/data/cloud_pool" style="flex:1;" />
+                                <button is="emby-button" type="button" id="btnRunMigrationDryRun" class="raised" style="background:#27272a;color:#fff;"><span>🔍 Dry-Run Migration</span></button>
+                            </div>
+                            <div id="embyMigrationResult" style="font-size:12px;color:#aaa;margin-top:6px;"></div>
+                        </div>
+                    </details>
+
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button" style="background:#52B54B;color:#fff;margin-top:12px;padding:12px;">
                             <span>💾 Save Configuration</span>
@@ -324,6 +349,9 @@
                         page.querySelector("#txtSonarrApiKey").value = config.SonarrApiKey || "";
                         page.querySelector("#txtRadarrUrl").value = config.RadarrUrl || "http://radarr:7878";
                         page.querySelector("#txtRadarrApiKey").value = config.RadarrApiKey || "";
+                        page.querySelector("#chkEnableMediaSegments").checked = config.EnableMediaSegments !== false;
+                        page.querySelector("#chkEnableArrIndexer").checked = config.EnableArrIndexer === true;
+                        page.querySelector("#txtArrApiKey").value = config.ArrApiKey || "";
 
                         var lblWebhook = page.querySelector("#lblSeerrWebhookUrl");
                         if (lblWebhook) lblWebhook.textContent = window.location.origin + "/api/embyPlugin/webhook/seerr";
@@ -440,6 +468,9 @@
                         config.SyncIntervalHours = parseInt(page.querySelector("#txtSyncIntervalHours").value, 10) || 24;
                         config.ApiRequestDelayMs = parseInt(page.querySelector("#txtApiRequestDelayMs").value, 10) || 50;
                         config.EnableIncrementalSync = page.querySelector("#chkEnableIncrementalSync").checked;
+                        config.EnableMediaSegments = page.querySelector("#chkEnableMediaSegments").checked;
+                        config.EnableArrIndexer = page.querySelector("#chkEnableArrIndexer").checked;
+                        config.ArrApiKey = page.querySelector("#txtArrApiKey").value.trim();
 
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
@@ -551,6 +582,17 @@
                 pageElem.querySelector("#btnRefreshTransfers").addEventListener("click", function () { loadMultiServersAndTransfers(pageElem); });
                 pageElem.querySelector("#btnClearTransfers").addEventListener("click", function () {
                     authFetch("/api/embyPlugin/transfers/clear", { method: "POST" }).then(function () { loadMultiServersAndTransfers(pageElem); });
+                });
+                pageElem.querySelector("#btnRunMigrationDryRun").addEventListener("click", function () {
+                    var resEl = pageElem.querySelector("#embyMigrationResult");
+                    resEl.textContent = "Running Dry-Run...";
+                    authFetch("/api/embyPlugin/Migration/DryRun", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ sourceRoot: pageElem.querySelector("#txtMigSourceRoot").value.trim() || "/data/cloud_pool" })
+                    }).then(function (r) { return r.json(); }).then(function (d) {
+                        resEl.textContent = "Plan " + (d.planId || "?") + ": " + ((d.items && d.items.length) || 0) + " match(es)" + ((d.errors && d.errors.length) ? (" | Errors: " + d.errors.join(", ")) : "");
+                    }).catch(function (e) { resEl.textContent = "Error: " + e.message; });
                 });
                 pageElem.querySelector("#btnRefreshEmbyDiag").addEventListener("click", function () { loadDiagnostics(pageElem); });
                 pageElem.querySelector("#selectMapJellyfinUser").addEventListener("change", function () {

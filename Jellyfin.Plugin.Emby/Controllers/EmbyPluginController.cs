@@ -375,63 +375,63 @@ public class EmbyPluginController : ControllerBase
             {
                 return BadRequest(new { ok = false, error = "Empty payload" });
             }
-    
+
             using var doc = JsonDocument.Parse(rawBody);
             var root = doc.RootElement;
-    
+
             var notifType = root.TryGetProperty("notification_type", out var nt) ? nt.GetString() ?? string.Empty
                 : root.TryGetProperty("event", out var ev) ? ev.GetString() ?? string.Empty
                 : string.Empty;
-    
+
             if (string.Equals(notifType, "TEST_NOTIFICATION", StringComparison.OrdinalIgnoreCase))
             {
                 return Ok(new { ok = true, message = "Emby Federation Seerr Webhook Guard active" });
             }
-    
+
             if (!Config.EnableSeerrRequestGuard)
             {
                 return Ok(new { ok = true, ignored = "seerr_guard_disabled" });
             }
-    
+
             if (notifType is not ("MEDIA_PENDING" or "MEDIA_AUTO_APPROVED" or "MEDIA_APPROVED"))
             {
                 return Ok(new { ok = true, ignored = notifType });
             }
-    
+
             string mediaType = "movie";
             string? tmdbId = null;
             string? tvdbId = null;
             string? requestId = null;
-    
+
             if (root.TryGetProperty("media", out var mediaEl) && mediaEl.ValueKind == JsonValueKind.Object)
             {
                 if (mediaEl.TryGetProperty("media_type", out var mt))
                 {
                     mediaType = mt.GetString() ?? "movie";
                 }
-    
+
                 if (mediaEl.TryGetProperty("tmdbId", out var tmdb))
                 {
                     tmdbId = tmdb.ToString();
                 }
-    
+
                 if (mediaEl.TryGetProperty("tvdbId", out var tvdb))
                 {
                     tvdbId = tvdb.ToString();
                 }
             }
-    
+
             if (root.TryGetProperty("request", out var reqEl) && reqEl.ValueKind == JsonValueKind.Object &&
                 reqEl.TryGetProperty("request_id", out var rid))
             {
                 requestId = rid.ToString();
             }
-    
+
             if (string.IsNullOrWhiteSpace(tmdbId) && string.IsNullOrWhiteSpace(tvdbId))
             {
                 return Ok(new { ok = true, skipped = "no_external_ids" });
             }
-    
+
             using var client = CreateClient();
             var match = _coordinator != null
                 ? await _coordinator.CheckAvailabilityAcrossServersAsync(mediaType, tmdbId, tvdbId, null, cancellationToken).ConfigureAwait(false)
@@ -440,7 +440,7 @@ public class EmbyPluginController : ControllerBase
             {
                 return Ok(new { ok = true, availableOnEmby = false });
             }
-    
+
             _logger.LogWarning(
                 "Intercepting Seerr request {RequestId} for '{Title}' ({MediaType} tmdb={TmdbId}) - already available on Emby: {EmbyUrl}",
                 requestId,
@@ -448,7 +448,7 @@ public class EmbyPluginController : ControllerBase
                 mediaType,
                 tmdbId,
                 match.EmbyWebUrl);
-    
+
             var config = Config;
             if (!string.IsNullOrWhiteSpace(requestId) && !string.IsNullOrWhiteSpace(config.SeerrUrl) && !string.IsNullOrWhiteSpace(config.SeerrApiKey))
             {
@@ -464,9 +464,9 @@ public class EmbyPluginController : ControllerBase
                     _logger.LogWarning(ex, "Could not cancel Seerr request {RequestId}", requestId);
                 }
             }
-    
+
             await CleanupArrEntryIfConfiguredAsync(client.HttpClient, config, mediaType, tmdbId, tvdbId, cancellationToken).ConfigureAwait(false);
-    
+
             return Ok(new
             {
                 ok = true,

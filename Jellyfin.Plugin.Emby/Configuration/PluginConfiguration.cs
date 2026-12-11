@@ -2,7 +2,7 @@ using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.Emby.Configuration;
 
-public class PluginConfiguration : BasePluginConfiguration
+public partial class PluginConfiguration : BasePluginConfiguration
 {
     public PluginConfiguration()
     {

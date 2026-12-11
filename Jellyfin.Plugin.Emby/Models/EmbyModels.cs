@@ -134,6 +134,15 @@ public class EmbyItemDto
     [JsonPropertyName("IndexNumber")]
     public int? IndexNumber { get; set; }
 
+    [JsonPropertyName("AirsBeforeSeasonNumber")]
+    public int? AirsBeforeSeasonNumber { get; set; }
+
+    [JsonPropertyName("AirsBeforeEpisodeNumber")]
+    public int? AirsBeforeEpisodeNumber { get; set; }
+
+    [JsonPropertyName("AirsAfterSeasonNumber")]
+    public int? AirsAfterSeasonNumber { get; set; }
+
     [JsonPropertyName("Genres")]
     public List<string>? Genres { get; set; }
 
@@ -348,6 +357,9 @@ public class EmbyChapterDto
 
     [JsonPropertyName("Name")]
     public string? Name { get; set; }
+
+    [JsonPropertyName("MarkerType")]
+    public string? MarkerType { get; set; }
 
     [JsonPropertyName("ImageTag")]
     public string? ImageTag { get; set; }

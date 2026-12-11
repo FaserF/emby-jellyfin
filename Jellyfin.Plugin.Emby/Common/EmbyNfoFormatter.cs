@@ -153,6 +153,18 @@ public static class EmbyNfoFormatter
         }
 
         sb.AppendLine($"  <uniqueid type=\"EmbyEpisode\">{WebUtility.HtmlEncode(item.Id)}</uniqueid>");
+        if (item.AirsBeforeSeasonNumber is > 0)
+        {
+            sb.AppendLine($"  <airsbefore_season>{item.AirsBeforeSeasonNumber.Value}</airsbefore_season>");
+        }
+        if (item.AirsBeforeEpisodeNumber is > 0)
+        {
+            sb.AppendLine($"  <airsbefore_episode>{item.AirsBeforeEpisodeNumber.Value}</airsbefore_episode>");
+        }
+        if (item.AirsAfterSeasonNumber is > 0)
+        {
+            sb.AppendLine($"  <airsafter_season>{item.AirsAfterSeasonNumber.Value}</airsafter_season>");
+        }
         AppendFileInfoXml(sb, item);
         sb.AppendLine("</episodedetails>");
         return sb.ToString();
