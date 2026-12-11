@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
+using Jellyfin.Plugin.Emby.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -25,6 +26,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<EmbyMediaSourceProvider> _logger;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly EmbyMultiServerCoordinator? _coordinator;
 
     public int Order => -100;
 
@@ -34,11 +36,13 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
     public EmbyMediaSourceProvider(
         IHttpClientFactory httpClientFactory,
         ILogger<EmbyMediaSourceProvider> logger,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        EmbyMultiServerCoordinator? coordinator = null)
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _loggerFactory = loggerFactory;
+        _coordinator = coordinator;
     }
 
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSources(BaseItem item, CancellationToken cancellationToken)
@@ -278,6 +282,42 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
 
                 resultSources.Add(source);
                 sourceIndex++;
+            }
+
+            if (_coordinator != null && _coordinator.GetOrderedProfiles().Count > 1)
+            {
+                var tmdb = item.ProviderIds.TryGetValue("Tmdb", out var tv) ? tv : embyItem?.GetProviderId("Tmdb");
+                var tvdb = item.ProviderIds.TryGetValue("Tvdb", out var tvv) ? tvv : embyItem?.GetProviderId("Tvdb");
+                var imdb = item.ProviderIds.TryGetValue("Imdb", out var iv) ? iv : embyItem?.GetProviderId("Imdb");
+                var embyType = item is Episode ? "Episode" : "Movie";
+                var extraMatches = await _coordinator.FindMatchingItemsAcrossServersAsync(embyType, tmdb, tvdb, imdb, cancellationToken).ConfigureAwait(false);
+                foreach (var (profile, altItem, altBaseUrl, altToken) in extraMatches)
+                {
+                    if (string.Equals(altBaseUrl.TrimEnd('/'), baseUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var altUrl = config.UseDirectEmbyStreamUrls
+                        ? client.GetDirectStreamUrl(altBaseUrl, altItem.Id, altToken)
+                        : $"http://127.0.0.1:8096/api/embyPlugin/stream/{altItem.Id}/stream.mkv";
+                    resultSources.Add(new MediaSourceInfo
+                    {
+                        Id = $"{item.Id:N}_{sourceIndex++}",
+                        Name = $"[{profile.Name}] {altItem.Name}",
+                        Path = altUrl,
+                        Protocol = MediaProtocol.Http,
+                        Container = altItem.MediaSources?.FirstOrDefault()?.Container ?? "mkv",
+                        Size = altItem.MediaSources?.FirstOrDefault()?.Size,
+                        Bitrate = altItem.MediaSources?.FirstOrDefault()?.Bitrate,
+                        IsRemote = true,
+                        SupportsDirectPlay = true,
+                        SupportsDirectStream = true,
+                        SupportsTranscoding = true,
+                        SupportsProbing = false,
+                        RunTimeTicks = altItem.RunTimeTicks ?? item.RunTimeTicks
+                    });
+                }
             }
 
             _sourceCache[cacheKey] = (resultSources, DateTime.UtcNow);

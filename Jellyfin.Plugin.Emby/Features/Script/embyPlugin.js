@@ -195,8 +195,25 @@
                             '</div>' +
                             '<div style="display:flex;gap:6px;">' +
                             '<a href="' + playUrl + '" target="_blank" style="flex:1;text-align:center;background:#52B54B;color:#fff;text-decoration:none;padding:6px;border-radius:4px;font-size:12px;font-weight:bold;">▶ Stream</a>' +
+                            '<button type="button" class="emby-dl-btn" data-id="' + escapeHtml(item.id) + '" style="padding:6px 10px;background:#2563eb;color:#fff;border:none;border-radius:4px;font-size:12px;cursor:pointer;font-weight:bold;">⬇</button>' +
                             (item.embyWebUrl ? '<a href="' + item.embyWebUrl + '" target="_blank" style="padding:6px 10px;background:#27272a;color:#fff;text-decoration:none;border-radius:4px;font-size:12px;">Emby</a>' : '') +
                             '</div></div>';
+                        var dlBtn = card.querySelector(".emby-dl-btn");
+                        if (dlBtn) {
+                            dlBtn.onclick = function () {
+                                dlBtn.disabled = true;
+                                dlBtn.textContent = "⏳";
+                                authFetch("/api/embyPlugin/transfers/enqueue", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ embyItemId: item.id })
+                                }).then(function (r) {
+                                    dlBtn.textContent = r.ok ? "✅" : "⚠️";
+                                }).catch(function () {
+                                    dlBtn.textContent = "⚠️";
+                                });
+                            };
+                        }
                         resultsEl.appendChild(card);
                     });
                 })

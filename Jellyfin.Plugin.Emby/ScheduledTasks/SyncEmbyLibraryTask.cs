@@ -6,6 +6,7 @@ using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Jellyfin.Plugin.Emby.Providers;
+using Jellyfin.Plugin.Emby.Services;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Model.Tasks;
@@ -22,6 +23,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
     private readonly EmbyMediaSourceProvider _mediaSourceProvider;
     private readonly ILogger<SyncEmbyLibraryTask> _logger;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly EmbyMultiServerCoordinator? _coordinator;
+    private readonly EmbyTransferService? _transferService;
 
     private static readonly Regex UnsafeFileChars = new(@"[<>:""/\\|?*\x00-\x1f]", RegexOptions.Compiled);
 
@@ -32,7 +35,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
         IMediaStreamRepository mediaStreamRepository,
         EmbyMediaSourceProvider mediaSourceProvider,
         ILogger<SyncEmbyLibraryTask> logger,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        EmbyMultiServerCoordinator? coordinator = null,
+        EmbyTransferService? transferService = null)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
@@ -41,6 +46,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
         _mediaSourceProvider = mediaSourceProvider;
         _logger = logger;
         _loggerFactory = loggerFactory;
+        _coordinator = coordinator;
+        _transferService = transferService;
     }
 
     public string Name => "Sync Federated Emby Library to Jellyfin (.strm & .nfo)";
@@ -71,7 +78,20 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
 
         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
-        var changes = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager).ConfigureAwait(false);
+        var profiles = _coordinator?.GetOrderedProfiles() ?? Array.Empty<EmbyServerProfile>();
+        var changes = 0;
+        if (profiles.Count > 0)
+        {
+            var seenExternalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var profile in profiles.Where(p => p.EnableLibraryFederation))
+            {
+                changes += await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, profile: profile, transferService: _transferService, seenExternalIds: seenExternalIds).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            changes = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, transferService: _transferService).ConfigureAwait(false);
+        }
         var streamUpdates = await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
             _libraryManager,
             _mediaSourceManager,
@@ -95,19 +115,25 @@ public class SyncEmbyLibraryTask : IScheduledTask
         IProgress<double>? progress,
         CancellationToken cancellationToken,
         bool isManual = false,
-        ILibraryManager? libraryManager = null)
+        ILibraryManager? libraryManager = null,
+        EmbyServerProfile? profile = null,
+        EmbyTransferService? transferService = null,
+        HashSet<string>? seenExternalIds = null)
     {
-        if (!isManual && config.EnableIncrementalSync && config.LastSyncUtc.HasValue)
+        var lastSync = profile?.LastSyncUtc ?? config.LastSyncUtc;
+        if (!isManual && config.EnableIncrementalSync && lastSync.HasValue)
         {
             var interval = TimeSpan.FromHours(config.SyncIntervalHours > 0 ? config.SyncIntervalHours : 24);
-            if (DateTime.UtcNow - config.LastSyncUtc.Value < interval)
+            if (DateTime.UtcNow - lastSync.Value < interval)
             {
-                logger.LogInformation("Emby library sync skipped: last sync was at {LastSync} UTC (protection interval is {Hours}h).", config.LastSyncUtc.Value, config.SyncIntervalHours);
+                logger.LogInformation("Emby library sync skipped: last sync was at {LastSync} UTC (protection interval is {Hours}h).", lastSync.Value, config.SyncIntervalHours);
                 return 0;
             }
         }
 
-        var (baseUrl, token, _, serverId) = await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
+        var (baseUrl, token, _, serverId) = profile != null
+            ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
+            : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
         {
             logger.LogWarning("Emby library sync skipped: Emby server URL or credentials are not configured.");
@@ -122,7 +148,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         var ignored = LoadIgnoredIdentifiers(rootDir, config);
         var changes = 0;
-        var minDate = !isManual && config.EnableIncrementalSync ? config.LastSyncUtc : null;
+        var minDate = !isManual && config.EnableIncrementalSync ? lastSync : null;
+        var isFullDownload = config.GetEffectiveSyncMode(profile) == EmbySyncMode.FullDownload;
 
         var localSeriesLocs = LocalLibraryMatcher.GetLocalLocations(libraryManager, "tvshows", "/data/tv");
         var localSeriesList = LocalLibraryMatcher.ScanLocalSeries(localSeriesLocs, logger);
@@ -133,7 +160,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         if (config.EnableMoviesFederation)
         {
-            var movies = await client.GetItemsAsync("Movie", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var movies = profile != null
+                ? await client.GetItemsForProfileAsync(profile, "Movie", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false)
+                : await client.GetItemsAsync("Movie", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
             logger.LogInformation("Emby Federation: fetched {Count} movies (minDate: {MinDate})", movies.Count, minDate);
             if (config.ApiRequestDelayMs > 0)
             {
@@ -173,10 +202,27 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
 
                 activeMovieDirs.Add(folderName);
-                var streamUrl = BuildStrmContent(config, baseUrl, token, m.Id);
-                if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.strm"), streamUrl, logger))
+                var movieStem = Path.Combine(embyMovieDir, folderName);
+                var movieStrm = $"{movieStem}.strm";
+                if (seenExternalIds != null && !TryMarkExternalId(seenExternalIds, "movie", m))
                 {
-                    changes++;
+                    continue;
+                }
+
+                if (isFullDownload && transferService != null && profile != null)
+                {
+                    if (transferService.EnqueueSyncItem(profile, m, movieStem, movieStrm))
+                    {
+                        changes++;
+                    }
+                }
+                else
+                {
+                    var streamUrl = BuildStrmContent(config, baseUrl, token, m.Id);
+                    if (WriteIfChanged(movieStrm, streamUrl, logger))
+                    {
+                        changes++;
+                    }
                 }
 
                 if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), FormatMovieNfo(m, baseUrl, serverId), logger))
@@ -224,12 +270,16 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         if (config.EnableSeriesFederation)
         {
-            var seriesList = await client.GetItemsAsync("Series", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var seriesList = profile != null
+                ? await client.GetItemsForProfileAsync(profile, "Series", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false)
+                : await client.GetItemsAsync("Series", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (config.ApiRequestDelayMs > 0)
             {
                 await Task.Delay(config.ApiRequestDelayMs, cancellationToken).ConfigureAwait(false);
             }
-            var episodes = await client.GetItemsAsync("Episode", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var episodes = profile != null
+                ? await client.GetItemsForProfileAsync(profile, "Episode", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false)
+                : await client.GetItemsAsync("Episode", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (config.ApiRequestDelayMs > 0)
             {
                 await Task.Delay(config.ApiRequestDelayMs, cancellationToken).ConfigureAwait(false);
@@ -348,16 +398,26 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     continue;
                 }
 
-                // Prio 2: Emby stream pointer
-                var epStem = $"S{seasonNum:D2}E{epNum:D2} - {SanitizeFileName(ep.Name)} [EmbyEpisode-{ep.Id}]";
-                var streamUrl = BuildStrmContent(config, baseUrl, token, ep.Id);
-
-                if (WriteIfChanged(Path.Combine(seasonDir, $"{epStem}.strm"), streamUrl, logger))
+                // Prio 2: Emby stream pointer or full download
+                var epStem = Path.Combine(seasonDir, $"S{seasonNum:D2}E{epNum:D2} - {SanitizeFileName(ep.Name)} [EmbyEpisode-{ep.Id}]");
+                var epStrm = $"{epStem}.strm";
+                if (isFullDownload && transferService != null && profile != null)
                 {
-                    changes++;
+                    if (transferService.EnqueueSyncItem(profile, ep, epStem, epStrm))
+                    {
+                        changes++;
+                    }
+                }
+                else
+                {
+                    var streamUrl = BuildStrmContent(config, baseUrl, token, ep.Id);
+                    if (WriteIfChanged(epStrm, streamUrl, logger))
+                    {
+                        changes++;
+                    }
                 }
 
-                if (WriteIfChanged(Path.Combine(seasonDir, $"{epStem}.nfo"), FormatEpisodeNfo(ep), logger))
+                if (WriteIfChanged($"{epStem}.nfo", FormatEpisodeNfo(ep), logger))
                 {
                     changes++;
                 }
@@ -587,5 +647,16 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
 
         return false;
+    }
+
+    private static bool TryMarkExternalId(HashSet<string> seen, string prefix, EmbyItemDto item)
+    {
+        var key = item.GetProviderId("Tmdb") ?? item.GetProviderId("Tvdb") ?? item.GetProviderId("Imdb");
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return true;
+        }
+
+        return seen.Add($"{prefix}:{key.Trim()}");
     }
 }

@@ -144,6 +144,55 @@ public sealed class EmbyApiClient : IDisposable
         return (baseUrl, token ?? string.Empty, uid ?? string.Empty, srvId ?? string.Empty);
     }
 
+    public async Task<(string BaseUrl, string Token, string UserId, string ServerId)> EnsureAuthenticatedAsync(
+        EmbyServerProfile profile,
+        string? jellyfinUserOrId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var config = Config;
+        var account = profile.GetAccountForUser(jellyfinUserOrId, config.EnablePublicFallbackForUnlinkedUsers);
+        var baseUrl = !string.IsNullOrWhiteSpace(account?.EmbyServerUrl)
+            ? account.EmbyServerUrl.Trim().TrimEnd('/')
+            : profile.GetNormalizedUrl();
+        var token = !string.IsNullOrWhiteSpace(account?.AccessToken) ? account.AccessToken : profile.ApiKey;
+        var uid = !string.IsNullOrWhiteSpace(account?.EmbyUserId) ? account.EmbyUserId : profile.UserId;
+        var srvId = !string.IsNullOrWhiteSpace(account?.ServerId) ? account.ServerId : profile.ServerId;
+        var user = !string.IsNullOrWhiteSpace(account?.EmbyUsername) ? account.EmbyUsername : profile.Username;
+        var pass = !string.IsNullOrWhiteSpace(account?.EmbyPassword) ? account.EmbyPassword : profile.Password;
+
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            return (string.Empty, string.Empty, string.Empty, string.Empty);
+        }
+
+        if (!string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(uid))
+        {
+            return (baseUrl, token, uid, srvId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(pass))
+        {
+            var auth = await AuthenticateByNameAsync(baseUrl, user, pass, cancellationToken).ConfigureAwait(false);
+            if (auth != null && !string.IsNullOrWhiteSpace(auth.AccessToken))
+            {
+                token = auth.AccessToken;
+                uid = auth.User?.Id ?? string.Empty;
+                srvId = auth.ServerId;
+                if (string.IsNullOrWhiteSpace(profile.ApiKey))
+                {
+                    profile.ApiKey = token;
+                    profile.UserId = uid;
+                    profile.ServerId = srvId;
+                }
+
+                Plugin.Instance?.SaveConfiguration();
+                return (baseUrl, token, uid, srvId);
+            }
+        }
+
+        return (baseUrl, token ?? string.Empty, uid ?? string.Empty, srvId ?? string.Empty);
+    }
+
     public async Task<List<EmbyItemDto>> GetItemsAsync(
         string includeItemTypes,
         string? parentId = null,
@@ -397,6 +446,104 @@ public sealed class EmbyApiClient : IDisposable
         var cleanBase = baseUrl.TrimEnd('/');
         var q = !string.IsNullOrWhiteSpace(token) ? $"?maxWidth={maxWidth}&api_key={Uri.EscapeDataString(token)}" : $"?maxWidth={maxWidth}";
         return $"{cleanBase}/emby/Items/{Uri.EscapeDataString(embyItemId)}/Images/Backdrop/0{q}";
+    }
+
+    public async Task<HttpResponseMessage?> OpenDownloadResponseAsync(
+        EmbyServerProfile profile,
+        string embyItemId,
+        long? rangeStart = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, _, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(embyItemId))
+        {
+            return null;
+        }
+
+        var url = GetDirectStreamUrl(baseUrl, embyItemId, token);
+        var req = new HttpRequestMessage(HttpMethod.Get, url);
+        PrepareHeaders(req, token);
+        if (rangeStart.HasValue && rangeStart.Value > 0)
+        {
+            req.Headers.Range = new RangeHeaderValue(rangeStart.Value, null);
+        }
+
+        var resp = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (resp.IsSuccessStatusCode || resp.StatusCode == System.Net.HttpStatusCode.PartialContent)
+        {
+            return resp;
+        }
+
+        resp.Dispose();
+        return null;
+    }
+
+    public async Task<List<EmbyItemDto>> GetItemsForProfileAsync(
+        EmbyServerProfile profile,
+        string includeItemTypes,
+        string? parentId = null,
+        string? searchTerm = null,
+        int? limit = null,
+        DateTime? minDateLastSaved = null,
+        string? fields = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid))
+        {
+            return new List<EmbyItemDto>();
+        }
+
+        var effectiveFields = !string.IsNullOrWhiteSpace(fields)
+            ? fields
+            : "ProviderIds,ProductionYear,PremiereDate,Overview,Genres,CommunityRating,CriticRating,OfficialRating,CustomRating,RunTimeTicks,MediaSources,MediaStreams,SeriesName,SeriesId,ParentIndexNumber,IndexNumber,UserData,People,Studios,Tags,Taglines,Chapters,OriginalTitle,SortName,Status,AirDays,AirTime,DateCreated,Collections,CollectionName";
+        var sb = new StringBuilder($"{baseUrl}/emby/Users/{Uri.EscapeDataString(uid)}/Items?Recursive=true&Fields={effectiveFields}");
+        if (minDateLastSaved.HasValue) sb.Append($"&MinDateLastSaved={Uri.EscapeDataString(minDateLastSaved.Value.ToString("o"))}");
+        if (!string.IsNullOrWhiteSpace(includeItemTypes)) sb.Append($"&IncludeItemTypes={Uri.EscapeDataString(includeItemTypes)}");
+        if (!string.IsNullOrWhiteSpace(parentId)) sb.Append($"&ParentId={Uri.EscapeDataString(parentId)}");
+        if (!string.IsNullOrWhiteSpace(searchTerm)) sb.Append($"&SearchTerm={Uri.EscapeDataString(searchTerm)}");
+        if (limit.HasValue && limit.Value > 0) sb.Append($"&Limit={limit.Value}");
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, sb.ToString());
+            PrepareHeaders(req, token);
+            using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return new List<EmbyItemDto>();
+            var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<EmbyItemsEnvelope>(json, JsonOpts)?.Items ?? new List<EmbyItemDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed fetching Emby items ({Types}) from {Server}", includeItemTypes, profile.Name);
+            return new List<EmbyItemDto>();
+        }
+    }
+
+    public async Task<EmbyItemDto?> GetItemForProfileAsync(
+        EmbyServerProfile profile,
+        string embyItemId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(embyItemId)) return null;
+        var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid)) return null;
+
+        try
+        {
+            var url = $"{baseUrl}/emby/Users/{Uri.EscapeDataString(uid)}/Items/{Uri.EscapeDataString(embyItemId)}";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            PrepareHeaders(req, token);
+            using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<EmbyItemDto>(json, JsonOpts);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not fetch Emby item {ItemId} from {Server}", embyItemId, profile.Name);
+            return null;
+        }
     }
 
     public string GetDirectStreamUrl(string baseUrl, string embyItemId, string token) =>

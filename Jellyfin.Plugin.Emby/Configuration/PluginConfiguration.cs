@@ -47,6 +47,11 @@ public class PluginConfiguration : BasePluginConfiguration
         EnableVirtualGlobalSearch = true;
         VirtualSearchTimeoutMs = 1200;
         EnableHomeScreenSections = true;
+        DefaultSyncMode = EmbySyncMode.Strm;
+        MaxConcurrentDownloads = 2;
+        DownloadBandwidthLimitKbps = 0;
+        AutoRemoveStrmOnDownload = true;
+        ServerProfiles = new List<EmbyServerProfile>();
         UserAccounts = new List<EmbyUserAccountEntry>();
     }
 
@@ -98,7 +103,59 @@ public class PluginConfiguration : BasePluginConfiguration
     public int VirtualSearchTimeoutMs { get; set; }
     public bool EnableHomeScreenSections { get; set; }
 
+    public EmbySyncMode DefaultSyncMode { get; set; }
+    public int MaxConcurrentDownloads { get; set; }
+    public int DownloadBandwidthLimitKbps { get; set; }
+    public bool AutoRemoveStrmOnDownload { get; set; }
+    public List<EmbyServerProfile> ServerProfiles { get; set; }
+
     public List<EmbyUserAccountEntry> UserAccounts { get; set; }
+
+    public EmbySyncMode GetEffectiveSyncMode(EmbyServerProfile? profile = null)
+        => profile?.SyncMode ?? DefaultSyncMode;
+
+    public List<EmbyServerProfile> GetEffectiveServerProfiles(bool includeDisabled = false)
+    {
+        if (ServerProfiles != null && ServerProfiles.Count > 0)
+        {
+            return ServerProfiles
+                .Where(p => p != null && (includeDisabled || p.Enabled) && !string.IsNullOrWhiteSpace(p.GetNormalizedUrl()))
+                .OrderBy(p => p.Priority)
+                .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        var legacyUrl = GetNormalizedEmbyServerUrl();
+        if (string.IsNullOrWhiteSpace(legacyUrl))
+        {
+            return new List<EmbyServerProfile>();
+        }
+
+        return new List<EmbyServerProfile>
+        {
+            new()
+            {
+                Id = "default",
+                Name = "Primary Emby",
+                Enabled = true,
+                Priority = 1,
+                ServerUrl = legacyUrl,
+                Username = EmbyUsername,
+                Password = EmbyPassword,
+                ApiKey = EmbyApiKey,
+                UserId = EmbyUserId,
+                ServerId = EmbyServerId,
+                SyncMode = DefaultSyncMode,
+                EnableLibraryFederation = EnableLibraryFederation,
+                EnablePlayheadSync = EnablePlayheadSync,
+                EnableFavoriteSync = EnableFavoriteSync,
+                ApiRequestDelayMs = ApiRequestDelayMs,
+                LastSyncUtc = LastSyncUtc,
+                LastSyncItemCount = LastSyncItemCount,
+                UserAccounts = UserAccounts ?? new List<EmbyUserAccountEntry>()
+            }
+        };
+    }
 
     public EmbyUserAccountEntry? GetAccountForUser(string? usernameOrId)
     {

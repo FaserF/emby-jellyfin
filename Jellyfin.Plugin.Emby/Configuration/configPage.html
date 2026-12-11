@@ -186,6 +186,55 @@
                         </div>
                     </details>
 
+                    <details style="margin-bottom:14px;background:rgba(255,255,255,0.03);border:1px solid #333;border-radius:8px;padding:10px 14px;">
+                        <summary style="cursor:pointer;font-weight:bold;font-size:15px;">🌐 Multi-Server Profiles &amp; Full-Download Transfer Queue</summary>
+                        <div style="margin-top:14px;">
+                            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+                                <div class="inputContainer">
+                                    <label class="inputLabel" for="selDefaultSyncMode">Default Sync Mode</label>
+                                    <select id="selDefaultSyncMode" is="emby-select" class="emby-select-withcolor">
+                                        <option value="0">.strm Pointers (Default)</option>
+                                        <option value="1">Full Download to Local Disk</option>
+                                    </select>
+                                </div>
+                                <div class="inputContainer">
+                                    <label class="inputLabel" for="txtMaxConcurrentDownloads">Max Concurrent Downloads</label>
+                                    <input is="emby-input" type="number" id="txtMaxConcurrentDownloads" value="2" min="1" max="8" />
+                                </div>
+                                <div class="inputContainer">
+                                    <label class="inputLabel" for="txtBandwidthLimitKbps">Bandwidth Limit (KB/s, 0=Unl.)</label>
+                                    <input is="emby-input" type="number" id="txtBandwidthLimitKbps" value="0" min="0" />
+                                </div>
+                            </div>
+                            <label class="emby-checkbox-label" style="margin-bottom:10px;">
+                                <input type="checkbox" is="emby-checkbox" id="chkAutoRemoveStrm" checked />
+                                <span>Auto-remove .strm pointer after Full Download completes</span>
+                            </label>
+                            <div style="margin-top:8px;margin-bottom:12px;">
+                                <div style="font-weight:bold;margin-bottom:6px;">Configured Emby Server Profiles</div>
+                                <div id="embyServersList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;"></div>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                    <input is="emby-input" type="text" id="txtNewSrvName" placeholder="Name (e.g. Peer 2)" style="width:140px;" />
+                                    <input is="emby-input" type="url" id="txtNewSrvUrl" placeholder="https://emby2.example.com" style="width:220px;" />
+                                    <input is="emby-input" type="text" id="txtNewSrvUser" placeholder="Username" style="width:120px;" />
+                                    <input is="emby-input" type="password" id="txtNewSrvPass" placeholder="Password" style="width:120px;" />
+                                    <input is="emby-input" type="number" id="txtNewSrvPrio" value="20" placeholder="Prio" style="width:70px;" />
+                                    <button is="emby-button" type="button" id="btnAddServerProfile" class="raised" style="background:#2563eb;color:#fff;"><span>➕ Add Server</span></button>
+                                </div>
+                            </div>
+                            <div style="border-top:1px solid #333;padding-top:10px;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                    <span style="font-weight:bold;">📥 Transfer Queue</span>
+                                    <div style="display:flex;gap:8px;">
+                                        <button is="emby-button" type="button" id="btnRefreshTransfers" class="raised" style="background:#27272a;color:#fff;"><span>🔄 Refresh</span></button>
+                                        <button is="emby-button" type="button" id="btnClearTransfers" class="raised" style="background:#27272a;color:#fff;"><span>🧹 Clear Done</span></button>
+                                    </div>
+                                </div>
+                                <div id="embyTransferQueueList" style="font-size:13px;color:#ccc;">No transfers queued.</div>
+                            </div>
+                        </div>
+                    </details>
+
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button" style="background:#52B54B;color:#fff;margin-top:12px;padding:12px;">
                             <span>💾 Save Configuration</span>
@@ -403,7 +452,106 @@
                 }
 
                 var pageElem = document.querySelector("#EmbyConfigPage");
-                pageElem.addEventListener("pageshow", function () { loadConfig(this); });
+                pageElem.addEventListener("pageshow", function () {
+                    loadConfig(this);
+                    loadMultiServersAndTransfers(this);
+                });
+
+                var cachedServerProfiles = [];
+
+                function renderServerProfiles(page) {
+                    var list = page.querySelector("#embyServersList");
+                    list.replaceChildren();
+                    cachedServerProfiles.forEach(function (srv, idx) {
+                        var row = document.createElement("div");
+                        row.style.cssText = "display:flex;gap:8px;align-items:center;background:#18181b;padding:8px 10px;border-radius:6px;border:1px solid #333;";
+                        var info = document.createElement("span");
+                        info.style.flex = "1";
+                        info.textContent = "#" + srv.priority + " • " + srv.name + " (" + srv.serverUrl + ") • " + srv.effectiveSyncMode;
+                        var rm = document.createElement("button");
+                        rm.type = "button";
+                        rm.textContent = "🗑️";
+                        rm.style.cssText = "background:#7f1d1d;color:#fff;border:none;border-radius:4px;padding:4px 8px;cursor:pointer;";
+                        rm.onclick = function () {
+                            cachedServerProfiles.splice(idx, 1);
+                            saveMultiServers(page);
+                        };
+                        row.append(info, rm);
+                        list.appendChild(row);
+                    });
+                }
+
+                function saveMultiServers(page) {
+                    return authFetch("/api/embyPlugin/servers", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            defaultSyncMode: parseInt(page.querySelector("#selDefaultSyncMode").value, 10) || 0,
+                            maxConcurrentDownloads: parseInt(page.querySelector("#txtMaxConcurrentDownloads").value, 10) || 2,
+                            downloadBandwidthLimitKbps: parseInt(page.querySelector("#txtBandwidthLimitKbps").value, 10) || 0,
+                            autoRemoveStrmOnDownload: page.querySelector("#chkAutoRemoveStrm").checked,
+                            servers: cachedServerProfiles
+                        })
+                    }).then(function () { return loadMultiServersAndTransfers(page); });
+                }
+
+                function loadMultiServersAndTransfers(page) {
+                    authFetch("/api/embyPlugin/servers").then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+                        if (!data) return;
+                        page.querySelector("#selDefaultSyncMode").value = data.defaultSyncMode === "FullDownload" ? "1" : "0";
+                        page.querySelector("#txtMaxConcurrentDownloads").value = data.maxConcurrentDownloads || 2;
+                        page.querySelector("#txtBandwidthLimitKbps").value = data.downloadBandwidthLimitKbps || 0;
+                        page.querySelector("#chkAutoRemoveStrm").checked = data.autoRemoveStrmOnDownload !== false;
+                        cachedServerProfiles = data.servers || [];
+                        renderServerProfiles(page);
+                    });
+                    authFetch("/api/embyPlugin/transfers").then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+                        var el = page.querySelector("#embyTransferQueueList");
+                        var jobs = (data && data.jobs) ? data.jobs : [];
+                        if (jobs.length === 0) {
+                            el.textContent = "No transfers queued.";
+                            return;
+                        }
+                        el.replaceChildren();
+                        jobs.forEach(function (j) {
+                            var pct = j.totalBytes > 0 ? Math.round((j.downloadedBytes / j.totalBytes) * 100) : 0;
+                            var row = document.createElement("div");
+                            row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid #27272a;";
+                            var lbl = document.createElement("span");
+                            lbl.textContent = j.title + " [" + j.serverName + "] — " + j.status + " (" + pct + "%)";
+                            var act = document.createElement("button");
+                            act.type = "button";
+                            act.textContent = j.status === "Failed" || j.status === "Cancelled" ? "Retry" : "Cancel";
+                            act.style.cssText = "background:#27272a;color:#fff;border:1px solid #444;border-radius:4px;padding:3px 8px;cursor:pointer;";
+                            act.onclick = function () {
+                                var ep = (j.status === "Failed" || j.status === "Cancelled") ? "retry" : "cancel";
+                                authFetch("/api/embyPlugin/transfers/" + j.jobId + "/" + ep, { method: "POST" })
+                                    .then(function () { loadMultiServersAndTransfers(page); });
+                            };
+                            row.append(lbl, act);
+                            el.appendChild(row);
+                        });
+                    });
+                }
+
+                pageElem.querySelector("#btnAddServerProfile").addEventListener("click", function () {
+                    var url = pageElem.querySelector("#txtNewSrvUrl").value.trim();
+                    if (!url) return;
+                    cachedServerProfiles.push({
+                        name: pageElem.querySelector("#txtNewSrvName").value.trim() || url,
+                        serverUrl: url,
+                        username: pageElem.querySelector("#txtNewSrvUser").value.trim(),
+                        password: pageElem.querySelector("#txtNewSrvPass").value,
+                        priority: parseInt(pageElem.querySelector("#txtNewSrvPrio").value, 10) || 20,
+                        enabled: true,
+                        enableLibraryFederation: true
+                    });
+                    saveMultiServers(pageElem);
+                });
+                pageElem.querySelector("#btnRefreshTransfers").addEventListener("click", function () { loadMultiServersAndTransfers(pageElem); });
+                pageElem.querySelector("#btnClearTransfers").addEventListener("click", function () {
+                    authFetch("/api/embyPlugin/transfers/clear", { method: "POST" }).then(function () { loadMultiServersAndTransfers(pageElem); });
+                });
                 pageElem.querySelector("#btnRefreshEmbyDiag").addEventListener("click", function () { loadDiagnostics(pageElem); });
                 pageElem.querySelector("#selectMapJellyfinUser").addEventListener("change", function () {
                     pageElem.querySelector("#txtMapEmbyUsername").value = this.value || "";

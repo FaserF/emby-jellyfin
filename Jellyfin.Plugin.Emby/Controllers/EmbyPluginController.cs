@@ -5,6 +5,7 @@ using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.ScheduledTasks;
+using Jellyfin.Plugin.Emby.Services;
 using Jellyfin.Plugin.Emby.Virtual;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
@@ -27,6 +28,7 @@ public class EmbyPluginController : ControllerBase
     private readonly ILoggerFactory _loggerFactory;
     private readonly IUserManager? _userManager;
     private readonly EmbyVirtualStore? _virtualStore;
+    private readonly EmbyMultiServerCoordinator? _coordinator;
 
     public EmbyPluginController(
         IHttpClientFactory httpClientFactory,
@@ -34,7 +36,8 @@ public class EmbyPluginController : ControllerBase
         ILogger<EmbyPluginController> logger,
         ILoggerFactory loggerFactory,
         IUserManager? userManager = null,
-        EmbyVirtualStore? virtualStore = null)
+        EmbyVirtualStore? virtualStore = null,
+        EmbyMultiServerCoordinator? coordinator = null)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
@@ -42,6 +45,7 @@ public class EmbyPluginController : ControllerBase
         _loggerFactory = loggerFactory;
         _userManager = userManager;
         _virtualStore = virtualStore;
+        _coordinator = coordinator;
     }
 
     private static PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -342,6 +346,12 @@ public class EmbyPluginController : ControllerBase
         [FromQuery] string? imdbId = null,
         CancellationToken cancellationToken = default)
     {
+        if (_coordinator != null)
+        {
+            var multiMatch = await _coordinator.CheckAvailabilityAcrossServersAsync(mediaType, tmdbId, tvdbId, imdbId, cancellationToken).ConfigureAwait(false);
+            return Ok(multiMatch);
+        }
+
         using var client = CreateClient();
         var match = await client.CheckAvailabilityByExternalIdAsync(mediaType, tmdbId, tvdbId, imdbId, cancellationToken).ConfigureAwait(false);
         return Ok(match);
@@ -423,7 +433,9 @@ public class EmbyPluginController : ControllerBase
             }
     
             using var client = CreateClient();
-            var match = await client.CheckAvailabilityByExternalIdAsync(mediaType, tmdbId, tvdbId, null, cancellationToken).ConfigureAwait(false);
+            var match = _coordinator != null
+                ? await _coordinator.CheckAvailabilityAcrossServersAsync(mediaType, tmdbId, tvdbId, null, cancellationToken).ConfigureAwait(false)
+                : await client.CheckAvailabilityByExternalIdAsync(mediaType, tmdbId, tvdbId, null, cancellationToken).ConfigureAwait(false);
             if (!match.Available)
             {
                 return Ok(new { ok = true, availableOnEmby = false });
