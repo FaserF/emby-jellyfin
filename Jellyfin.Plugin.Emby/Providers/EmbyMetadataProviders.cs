@@ -1,5 +1,6 @@
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Emby.Api;
+using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Models;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -127,8 +128,8 @@ public class EmbyMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHas
         {
             var r = new RemoteSearchResult
             {
-                Name = item.Name,
-                Overview = item.Overview,
+                Name = EmbyNfoFormatter.CleanTitle(item.Name, item.ProductionYear),
+                Overview = string.IsNullOrWhiteSpace(item.Overview) ? null : item.Overview.Trim(),
                 ProductionYear = item.ProductionYear,
                 PremiereDate = item.PremiereDate,
                 ImageUrl = !string.IsNullOrWhiteSpace(baseUrl) ? client.GetPrimaryImageUrl(baseUrl, item.Id, token) : null,
@@ -168,11 +169,18 @@ public class EmbyMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHas
             return result;
         }
 
+        var hasUpstreamIds = item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null;
+        if (EmbyNfoFormatter.IsSceneReleaseTitle(item.Name) && string.IsNullOrWhiteSpace(item.Overview) && !hasUpstreamIds)
+        {
+            // Defer to TMDB/IMDb providers instead of poisoning metadata with raw scene release names.
+            return result;
+        }
+
         var movie = new Movie
         {
-            Name = item.Name,
-            OriginalTitle = item.OriginalTitle,
-            Overview = EmbyApiClient.FormatRichOverview(item, baseUrl, srvId),
+            Name = EmbyNfoFormatter.CleanTitle(item.Name, item.ProductionYear),
+            OriginalTitle = string.IsNullOrWhiteSpace(item.OriginalTitle) ? null : EmbyNfoFormatter.CleanTitle(item.OriginalTitle, item.ProductionYear),
+            Overview = string.IsNullOrWhiteSpace(item.Overview) ? null : item.Overview.Trim(),
             ProductionYear = item.ProductionYear,
             PremiereDate = item.PremiereDate,
             CommunityRating = item.CommunityRating,
@@ -230,11 +238,17 @@ public class EmbySeriesProvider : IRemoteMetadataProvider<Series, SeriesInfo>, I
             return result;
         }
 
+        var hasUpstreamIds = item.GetProviderId("Tvdb") != null || item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null;
+        if (EmbyNfoFormatter.IsSceneReleaseTitle(item.Name) && string.IsNullOrWhiteSpace(item.Overview) && !hasUpstreamIds)
+        {
+            return result;
+        }
+
         var series = new Series
         {
-            Name = item.Name,
-            OriginalTitle = item.OriginalTitle,
-            Overview = EmbyApiClient.FormatRichOverview(item, baseUrl, srvId),
+            Name = EmbyNfoFormatter.CleanTitle(item.Name, item.ProductionYear),
+            OriginalTitle = string.IsNullOrWhiteSpace(item.OriginalTitle) ? null : EmbyNfoFormatter.CleanTitle(item.OriginalTitle, item.ProductionYear),
+            Overview = string.IsNullOrWhiteSpace(item.Overview) ? null : item.Overview.Trim(),
             ProductionYear = item.ProductionYear,
             PremiereDate = item.PremiereDate,
             CommunityRating = item.CommunityRating,

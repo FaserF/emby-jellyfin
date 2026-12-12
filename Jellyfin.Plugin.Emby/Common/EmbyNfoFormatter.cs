@@ -1,17 +1,79 @@
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Emby.Models;
 
 namespace Jellyfin.Plugin.Emby.Common;
 
 public static class EmbyNfoFormatter
 {
+    private static readonly Regex SceneTagBoundaryRegex = new(
+        @"(?:^|[\s._\-\[\(])(?:UNCUT|UNRATED|BOOTLEG|EXTENDED|REMASTERED|DIRECTORS[._\s]?CUT|GERMAN|ENGLISH|DUAL|DL|ML|MULTI|INTERNAL|PROPER|REPACK|REMUX|READ[._\s]?NFO|NFO|2160P|1080P|720P|480P|4K|UHD|BLURAY|BD[._\-]?RIP|BRRIP|WEB[._\-]?DL|WEBRIP|HDTV|DVDRIP|X264|X265|H\.?264|H\.?265|HEVC|AV1|AAC(?:\d\.\d)?|AC3|EAC3|DTS(?:\-HD)?|TRUEHD|FLAC|MP3)(?=$|[\s._\-\]\)])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex SceneYearBoundaryRegex = new(
+        @"(?:[\._\-\s])((?:19|20)\d{2})(?=[\._\-\s]|$)",
+        RegexOptions.Compiled);
+
+    public static bool IsSceneReleaseTitle(string? rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return false;
+        }
+
+        var trimmed = rawName.Trim();
+        var dotCount = trimmed.Count(c => c == '.');
+        return SceneTagBoundaryRegex.IsMatch(trimmed) && (dotCount >= 2 || trimmed.Contains('-', StringComparison.Ordinal));
+    }
+
+    public static string CleanTitle(string? rawName, int? productionYear = null)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = rawName.Trim();
+        if (!IsSceneReleaseTitle(trimmed))
+        {
+            return trimmed;
+        }
+
+        var cutIndex = trimmed.Length;
+        var tagMatch = SceneTagBoundaryRegex.Match(trimmed);
+        if (tagMatch.Success && tagMatch.Index > 0)
+        {
+            cutIndex = Math.Min(cutIndex, tagMatch.Index);
+        }
+
+        var yearMatch = SceneYearBoundaryRegex.Match(trimmed);
+        if (yearMatch.Success && yearMatch.Index > 0)
+        {
+            var matchedYear = int.TryParse(yearMatch.Groups[1].Value, out var y) ? y : 0;
+            if (!productionYear.HasValue || productionYear.Value == matchedYear || matchedYear >= 1900)
+            {
+                cutIndex = Math.Min(cutIndex, yearMatch.Index);
+            }
+        }
+
+        var cleaned = trimmed[..cutIndex]
+            .Replace('.', ' ')
+            .Replace('_', ' ')
+            .Trim(' ', '-', '[', ']', '(', ')');
+        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? trimmed : cleaned;
+    }
+
     public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId)
     {
         var sb = new StringBuilder();
+        var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
+        var hasOverview = !string.IsNullOrWhiteSpace(item.Overview);
+        var hasProviderId = item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null || item.GetProviderId("Tvdb") != null;
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>");
         sb.AppendLine("<movie>");
-        sb.AppendLine($"  <title>{WebUtility.HtmlEncode(item.Name)}</title>");
+        sb.AppendLine($"  <title>{WebUtility.HtmlEncode(cleanTitle)}</title>");
         if (item.ProductionYear.HasValue)
         {
             sb.AppendLine($"  <year>{item.ProductionYear.Value}</year>");
@@ -20,9 +82,14 @@ public static class EmbyNfoFormatter
         var effSrv = !string.IsNullOrWhiteSpace(item.ServerId) ? item.ServerId : serverId;
         var webLink = $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={Uri.EscapeDataString(item.Id)}&serverId={Uri.EscapeDataString(effSrv)}";
 
-        if (!string.IsNullOrWhiteSpace(item.Overview))
+        if (hasOverview)
         {
-            sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(item.Overview.Trim())}</plot>");
+            sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(item.Overview!.Trim())}</plot>");
+        }
+
+        if (!hasOverview || !hasProviderId)
+        {
+            sb.AppendLine("  <lockdata>false</lockdata>");
         }
 
         sb.AppendLine($"  <website>{WebUtility.HtmlEncode(webLink)}</website>");
@@ -79,9 +146,12 @@ public static class EmbyNfoFormatter
     public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId)
     {
         var sb = new StringBuilder();
+        var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
+        var hasOverview = !string.IsNullOrWhiteSpace(item.Overview);
+        var hasProviderId = item.GetProviderId("Tvdb") != null || item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null;
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>");
         sb.AppendLine("<tvshow>");
-        sb.AppendLine($"  <title>{WebUtility.HtmlEncode(item.Name)}</title>");
+        sb.AppendLine($"  <title>{WebUtility.HtmlEncode(cleanTitle)}</title>");
         if (item.ProductionYear.HasValue)
         {
             sb.AppendLine($"  <year>{item.ProductionYear.Value}</year>");
@@ -90,9 +160,14 @@ public static class EmbyNfoFormatter
         var effSrv = !string.IsNullOrWhiteSpace(item.ServerId) ? item.ServerId : serverId;
         var webLink = $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={Uri.EscapeDataString(item.Id)}&serverId={Uri.EscapeDataString(effSrv)}";
 
-        if (!string.IsNullOrWhiteSpace(item.Overview))
+        if (hasOverview)
         {
-            sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(item.Overview.Trim())}</plot>");
+            sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(item.Overview!.Trim())}</plot>");
+        }
+
+        if (!hasOverview || !hasProviderId)
+        {
+            sb.AppendLine("  <lockdata>false</lockdata>");
         }
 
         sb.AppendLine($"  <website>{WebUtility.HtmlEncode(webLink)}</website>");

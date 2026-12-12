@@ -475,7 +475,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
     public static string BuildMovieFolderName(EmbyItemDto m)
     {
-        var baseName = SanitizeFileName(m.Name);
+        var baseName = SanitizeFileName(EmbyNfoFormatter.CleanTitle(m.Name, m.ProductionYear));
         var yearPart = m.ProductionYear.HasValue ? $" ({m.ProductionYear.Value})" : string.Empty;
         var tmdb = m.GetProviderId("Tmdb");
         var imdb = m.GetProviderId("Imdb");
@@ -489,7 +489,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
     public static string BuildSeriesFolderName(EmbyItemDto s)
     {
-        var baseName = SanitizeFileName(s.Name);
+        var baseName = SanitizeFileName(EmbyNfoFormatter.CleanTitle(s.Name, s.ProductionYear));
         var yearPart = s.ProductionYear.HasValue ? $" ({s.ProductionYear.Value})" : string.Empty;
         var tvdb = s.GetProviderId("Tvdb");
         var tmdb = s.GetProviderId("Tmdb");

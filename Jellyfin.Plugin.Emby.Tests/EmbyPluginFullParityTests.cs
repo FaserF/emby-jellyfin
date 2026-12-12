@@ -61,6 +61,32 @@ public class EmbyPluginFullParityTests
     }
 
     [Fact]
+    public void EmbyNfoFormatter_CleanTitle_StripsSceneReleaseGarbageAndPreservesNormalTitles()
+    {
+        var raw = "The.Punisher.UNCUT.BOOTLEG.GERMAN.2004.DL.720p.BluRay.x264.READ.NFO-GOREHOUNDS";
+        Jellyfin.Plugin.Emby.Common.EmbyNfoFormatter.IsSceneReleaseTitle(raw).Should().BeTrue();
+        Jellyfin.Plugin.Emby.Common.EmbyNfoFormatter.CleanTitle(raw, 2004).Should().Be("The Punisher");
+
+        Jellyfin.Plugin.Emby.Common.EmbyNfoFormatter.IsSceneReleaseTitle("Marvel's The Punisher").Should().BeFalse();
+        Jellyfin.Plugin.Emby.Common.EmbyNfoFormatter.CleanTitle("Marvel's The Punisher", 2017).Should().Be("Marvel's The Punisher");
+
+        var dto = new EmbyItemDto
+        {
+            Id = "2122714",
+            Name = raw,
+            ProductionYear = 2004,
+            Overview = null
+        };
+        SyncEmbyLibraryTask.BuildMovieFolderName(dto).Should().Be("The Punisher (2004) [EmbyMovie-2122714]");
+        EmbyApiClient.FormatRichOverview(dto, "https://stream.example.com", "srv1").Should().BeEmpty();
+
+        var nfo = Jellyfin.Plugin.Emby.Common.EmbyNfoFormatter.FormatMovieNfo(dto, "https://stream.example.com", "srv1");
+        nfo.Should().Contain("<title>The Punisher</title>");
+        nfo.Should().Contain("<lockdata>false</lockdata>");
+        nfo.Should().NotContain("Federated via Emby");
+    }
+
+    [Fact]
     public void PluginConfiguration_ShouldAllowMultiUserMappingAndFallback()
     {
         var config = new PluginConfiguration

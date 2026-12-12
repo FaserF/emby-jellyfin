@@ -551,17 +551,13 @@ public sealed class EmbyApiClient : IDisposable
 
     public static string FormatRichOverview(EmbyItemDto item, string baseUrl, string serverId)
     {
-        var sb = new StringBuilder();
-        if (!string.IsNullOrWhiteSpace(item.Overview))
+        // Never emit a federation placeholder string as the item plot when upstream Emby has no overview.
+        if (string.IsNullOrWhiteSpace(item.Overview))
         {
-            sb.AppendLine(item.Overview.Trim());
-            sb.AppendLine();
+            return string.Empty;
         }
 
-        var effSrv = !string.IsNullOrWhiteSpace(item.ServerId) ? item.ServerId : serverId;
-        var webLink = $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={item.Id}&serverId={effSrv}";
-        sb.Append($"⚡ Federated via Emby ({baseUrl}) • Direct Link: {webLink}");
-        return sb.ToString();
+        return item.Overview.Trim();
     }
 
     public void Dispose()
