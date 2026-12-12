@@ -229,6 +229,25 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 {
                     changes++;
                 }
+
+                var legacyMovieNfo = Path.Combine(embyMovieDir, "movie.nfo");
+                if (File.Exists(legacyMovieNfo))
+                {
+                    try
+                    {
+                        var legacyText = File.ReadAllText(legacyMovieNfo);
+                        if (EmbyNfoFormatter.IsPlaceholderOverview(legacyText) ||
+                            EmbyNfoFormatter.IsSceneReleaseTitle(m.Name))
+                        {
+                            File.Delete(legacyMovieNfo);
+                            changes++;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Ignore transient lock
+                    }
+                }
             }
 
             if (minDate == null && activeMovieDirs.Count > 0)

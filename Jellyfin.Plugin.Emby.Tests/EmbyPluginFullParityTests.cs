@@ -324,4 +324,22 @@ public class EmbyPluginFullParityTests
         nfo.Should().Contain("<name>Leonardo DiCaprio</name>");
         nfo.Should().Contain("<role>Dom Cobb</role>");
     }
+
+    [Fact]
+    public void FormatMovieNfo_CleansSceneTitleAndStripsFederatedPlaceholderPlot()
+    {
+        var item = new EmbyItemDto
+        {
+            Id = "2122714",
+            Name = "The.Punisher.UNCUT.BOOTLEG.GERMAN.2004.DL.720p.BluRay.x264.READ.NFO-GOREHOUNDS",
+            ProductionYear = 2004,
+            Overview = "⚡ Federated via Emby (https://example.com) • Direct Link: https://example.com/item",
+            ProviderIds = new Dictionary<string, string> { { "Tmdb", "7220" } }
+        };
+
+        var nfo = SyncEmbyLibraryTask.FormatMovieNfo(item, "https://example.com", "srv1");
+        nfo.Should().Contain("<title>The Punisher</title>");
+        nfo.Should().NotContain("<plot>");
+        nfo.Should().Contain("<lockdata>false</lockdata>");
+    }
 }

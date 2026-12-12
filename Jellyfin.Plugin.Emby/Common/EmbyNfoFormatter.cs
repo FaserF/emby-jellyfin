@@ -65,11 +65,16 @@ public static class EmbyNfoFormatter
         return string.IsNullOrWhiteSpace(cleaned) ? trimmed : cleaned;
     }
 
+    public static bool IsPlaceholderOverview(string? overview) =>
+        !string.IsNullOrWhiteSpace(overview) &&
+        (overview.Contains("Federated via Emby", StringComparison.OrdinalIgnoreCase) ||
+         overview.TrimStart().StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase));
+
     public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId)
     {
         var sb = new StringBuilder();
         var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
-        var hasOverview = !string.IsNullOrWhiteSpace(item.Overview);
+        var hasOverview = !string.IsNullOrWhiteSpace(item.Overview) && !IsPlaceholderOverview(item.Overview);
         var hasProviderId = item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null || item.GetProviderId("Tvdb") != null;
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>");
         sb.AppendLine("<movie>");
@@ -147,7 +152,7 @@ public static class EmbyNfoFormatter
     {
         var sb = new StringBuilder();
         var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
-        var hasOverview = !string.IsNullOrWhiteSpace(item.Overview);
+        var hasOverview = !string.IsNullOrWhiteSpace(item.Overview) && !IsPlaceholderOverview(item.Overview);
         var hasProviderId = item.GetProviderId("Tvdb") != null || item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null;
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>");
         sb.AppendLine("<tvshow>");
