@@ -211,14 +211,15 @@
                                 <span>Auto-remove .strm pointer after Full Download completes</span>
                             </label>
                             <div style="margin-top:8px;margin-bottom:12px;">
-                                <div style="font-weight:bold;margin-bottom:6px;">Configured Remote Server Profiles (Emby &amp; Jellyfin)</div>
+                                <div style="font-weight:bold;margin-bottom:6px;">Configured Remote Server Profiles (Emby, Jellyfin &amp; Silo)</div>
                                 <div id="embyServersList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;"></div>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                                    <input is="emby-input" type="text" id="txtNewSrvName" placeholder="Name (e.g. Blessed Media)" style="width:150px;" />
+                                    <input is="emby-input" type="text" id="txtNewSrvName" placeholder="Name (e.g. Silo / Blessed Media)" style="width:150px;" />
                                     <select is="emby-select" id="selNewSrvType" style="width:110px;">
                                         <option value="0">Auto</option>
                                         <option value="1">Emby</option>
                                         <option value="2">Jellyfin</option>
+                                        <option value="3">Silo</option>
                                     </select>
                                     <select is="emby-select" id="selNewSrvLibMode" style="width:150px;">
                                         <option value="1">Dedicated Libraries</option>
@@ -229,6 +230,7 @@
                                     <input is="emby-input" type="password" id="txtNewSrvPass" placeholder="Password" style="width:115px;" />
                                     <input is="emby-input" type="text" id="txtNewSrvBadge" placeholder="Badge (optional)" style="width:110px;" />
                                     <input is="emby-input" type="number" id="txtNewSrvMinYear" value="0" min="0" placeholder="Min Year (0=All)" style="width:115px;" />
+                                    <input is="emby-input" type="text" id="txtNewSrvExcludedLibs" placeholder="Exclude Libs (comma-sep)" style="width:170px;" />
                                     <input is="emby-input" type="number" id="txtNewSrvPrio" value="20" placeholder="Prio" style="width:65px;" />
                                     <button is="emby-button" type="button" id="btnAddServerProfile" class="raised" style="background:#2563eb;color:#fff;"><span>➕ Add Server</span></button>
                                     <button is="emby-button" type="button" id="btnQuickConnectSrv" class="raised" style="background:#0f766e;color:#fff;"><span>🔑 Quick Connect</span></button>
@@ -514,7 +516,8 @@
                         var statusDot = srv.isOnline === false ? "🔴 Offline" : "🟢 Online";
                         var srvTypeLabel = srv.effectiveServerType || srv.serverType || "Auto";
                         var libModeLabel = srv.libraryMode === "Dedicated" ? "Dedicated Libs" : "Shared Libs";
-                        info.textContent = statusDot + " • #" + srv.priority + " • " + srv.name + " [" + srvTypeLabel + " | " + libModeLabel + "] (" + srv.serverUrl + ")";
+                        var exLibs = (srv.excludedLibraries && srv.excludedLibraries.length) ? " | Excl: " + srv.excludedLibraries.join(", ") : "";
+                        info.textContent = statusDot + " • #" + srv.priority + " • " + srv.name + " [" + srvTypeLabel + " | " + libModeLabel + exLibs + "] (" + srv.serverUrl + ")";
                         var rm = document.createElement("button");
                         rm.type = "button";
                         rm.textContent = "🗑️";
@@ -584,6 +587,8 @@
                 pageElem.querySelector("#btnAddServerProfile").addEventListener("click", function () {
                     var url = pageElem.querySelector("#txtNewSrvUrl").value.trim();
                     if (!url) return;
+                    var exRaw = (pageElem.querySelector("#txtNewSrvExcludedLibs").value || "").trim();
+                    var excludedLibraries = exRaw ? exRaw.split(",").map(function (x) { return x.trim(); }).filter(Boolean) : [];
                     cachedServerProfiles.push({
                         name: pageElem.querySelector("#txtNewSrvName").value.trim() || url,
                         serverType: parseInt(pageElem.querySelector("#selNewSrvType").value, 10) || 0,
@@ -591,6 +596,7 @@
                         badgeName: pageElem.querySelector("#txtNewSrvBadge").value.trim(),
                         minReleaseYear: parseInt(pageElem.querySelector("#txtNewSrvMinYear").value, 10) || 0,
                         includeUnknownYear: true,
+                        excludedLibraries: excludedLibraries,
                         serverUrl: url,
                         username: pageElem.querySelector("#txtNewSrvUser").value.trim(),
                         password: pageElem.querySelector("#txtNewSrvPass").value,

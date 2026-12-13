@@ -12,6 +12,7 @@ public sealed class EmbyApiClient : IDisposable
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<EmbyApiClient> _logger;
+    private readonly SiloApiAdapter _silo;
     private static readonly JsonSerializerOptions JsonOpts = CreateJsonOptions();
 
     private static JsonSerializerOptions CreateJsonOptions()
@@ -30,6 +31,7 @@ public sealed class EmbyApiClient : IDisposable
         _httpClient = httpClient;
         _logger = logger;
         _httpClient.Timeout = TimeSpan.FromSeconds(45);
+        _silo = new SiloApiAdapter(_httpClient, _logger, JsonOpts);
     }
 
     public HttpClient HttpClient => _httpClient;
@@ -61,6 +63,13 @@ public sealed class EmbyApiClient : IDisposable
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
             return (RemoteServerType.Auto, null);
+        }
+
+        // Probe Silo (/api/v2/health) first so SPA HTML fallbacks on /System/Info/Public don't delay detection
+        var (isSilo, siloInfo, _) = await _silo.CheckHealthAsync(baseUrl, cancellationToken).ConfigureAwait(false);
+        if (isSilo && siloInfo != null)
+        {
+            return (RemoteServerType.Silo, siloInfo);
         }
 
         // Probe Jellyfin native (/System/Info/Public) then Emby (/emby/System/Info/Public)
@@ -150,6 +159,18 @@ public sealed class EmbyApiClient : IDisposable
                     return true;
                 }
             }
+            else if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+            {
+                var (ok, info, err) = await _silo.CheckHealthAsync(baseUrl, cancellationToken).ConfigureAwait(false);
+                if (ok && info != null && !string.IsNullOrWhiteSpace(info.Id))
+                {
+                    profile.ServerId = info.Id;
+                }
+                profile.IsOnline = ok;
+                profile.LastHealthCheckUtc = DateTime.UtcNow;
+                profile.LastError = ok ? string.Empty : err;
+                return ok;
+            }
             else
             {
                 var prefix = profile.GetApiPrefix();
@@ -202,6 +223,11 @@ public sealed class EmbyApiClient : IDisposable
         {
             var (detected, _) = await DetectServerTypeAsync(baseUrl, cancellationToken).ConfigureAwait(false);
             effectiveType = detected != RemoteServerType.Auto ? detected : RemoteServerType.Emby;
+        }
+
+        if (effectiveType == RemoteServerType.Silo)
+        {
+            return await _silo.AuthenticateAsync(baseUrl, username, password, cancellationToken).ConfigureAwait(false);
         }
 
         var prefix = EmbyServerProfile.GetApiPrefix(effectiveType);
@@ -412,10 +438,50 @@ public sealed class EmbyApiClient : IDisposable
             }
         }
 
-        var shouldReauth = forceReauth || profile.NeedsReauthentication() || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid);
+        var isSilo = profile.GetEffectiveServerType() == RemoteServerType.Silo;
+        var tokenExpiredForSilo = isSilo && (!profile.LastAuthUtc.HasValue || (DateTime.UtcNow - profile.LastAuthUtc.Value).TotalHours >= 7 || string.IsNullOrWhiteSpace(profile.SiloProfileId));
+        var shouldReauth = forceReauth || profile.NeedsReauthentication() || tokenExpiredForSilo || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid);
         if (!shouldReauth)
         {
             return (baseUrl, token, uid, srvId);
+        }
+
+        if (isSilo)
+        {
+            var siloAuth = await _silo.AuthenticateProfileAsync(profile, baseUrl, user, pass, cancellationToken).ConfigureAwait(false);
+            if (siloAuth.HasValue)
+            {
+                var res = siloAuth.Value;
+                profile.ApiKey = res.AccessToken;
+                if (!string.IsNullOrWhiteSpace(res.RefreshToken))
+                {
+                    profile.RefreshToken = res.RefreshToken;
+                }
+                profile.UserId = res.UserId;
+                if (!string.IsNullOrWhiteSpace(res.ProfileId))
+                {
+                    profile.SiloProfileId = res.ProfileId;
+                }
+                if (!string.IsNullOrWhiteSpace(res.ServerId))
+                {
+                    profile.ServerId = res.ServerId;
+                }
+                profile.LastAuthUtc = DateTime.UtcNow;
+                profile.IsOnline = true;
+                profile.LastError = string.Empty;
+
+                if (account != null && !string.IsNullOrWhiteSpace(account.JellyfinUser))
+                {
+                    account.AccessToken = res.AccessToken;
+                    account.EmbyUserId = res.UserId;
+                    account.ServerId = profile.ServerId;
+                }
+
+                Plugin.Instance?.SaveConfiguration();
+                return (baseUrl, res.AccessToken, res.UserId, profile.ServerId);
+            }
+
+            return (baseUrl, token ?? string.Empty, uid ?? string.Empty, srvId ?? string.Empty);
         }
 
         if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(pass))
@@ -772,15 +838,22 @@ public sealed class EmbyApiClient : IDisposable
         long? rangeStart = null,
         CancellationToken cancellationToken = default)
     {
-        var (baseUrl, token, _, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(embyItemId))
+        var target = await ResolveStreamTargetAsync(profile, embyItemId, null, cancellationToken).ConfigureAwait(false);
+        if (target == null)
         {
             return null;
         }
 
-        var url = GetDirectStreamUrl(baseUrl, embyItemId, token, profile.GetEffectiveServerType());
+        var (url, token, siloProfileId) = target.Value;
         var req = new HttpRequestMessage(HttpMethod.Get, url);
-        PrepareHeaders(req, token);
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            SiloApiAdapter.PrepareHeaders(req, token, siloProfileId);
+        }
+        else
+        {
+            PrepareHeaders(req, token);
+        }
         if (rangeStart.HasValue && rangeStart.Value > 0)
         {
             req.Headers.Range = new RangeHeaderValue(rangeStart.Value, null);
@@ -810,6 +883,11 @@ public sealed class EmbyApiClient : IDisposable
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid))
         {
             return new List<EmbyItemDto>();
+        }
+
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            return await _silo.GetItemsAsync(profile, baseUrl, token, includeItemTypes, parentId, searchTerm, limit, cancellationToken).ConfigureAwait(false);
         }
 
         return await FetchItemsCoreAsync(
@@ -844,6 +922,11 @@ public sealed class EmbyApiClient : IDisposable
         var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid)) return null;
 
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            return await _silo.GetItemAsync(profile, baseUrl, token, embyItemId, cancellationToken).ConfigureAwait(false);
+        }
+
         return await FetchItemCoreAsync(
             baseUrl,
             token,
@@ -870,6 +953,11 @@ public sealed class EmbyApiClient : IDisposable
             return new List<EmbyItemDto>();
         }
 
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            return await _silo.GetItemsAsync(profile, baseUrl, token, includeItemTypes, parentId, searchTerm, limit, cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
             var url = $"{baseUrl}{profile.GetApiPrefix()}/Shows/Upcoming?UserId={Uri.EscapeDataString(uid)}&Limit={Math.Clamp(limit, 1, 100)}&Fields=Overview,PremiereDate,SeriesName,SeriesId,ParentIndexNumber,IndexNumber";
@@ -889,6 +977,127 @@ public sealed class EmbyApiClient : IDisposable
             _logger.LogDebug(ex, "Could not fetch upcoming episodes from {Server}", profile.Name);
             return new List<EmbyItemDto>();
         }
+    }
+
+    public async Task<(string Url, string Token, string? SiloProfileId)?> ResolveStreamTargetAsync(
+        EmbyServerProfile profile,
+        string embyItemId,
+        string? mediaSourceId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, _, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(embyItemId))
+        {
+            return null;
+        }
+
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            var siloUrl = await _silo.ResolveStreamUrlAsync(profile, baseUrl, token, embyItemId, mediaSourceId, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(siloUrl))
+            {
+                return null;
+            }
+            return (siloUrl, token, profile.SiloProfileId);
+        }
+
+        var url = GetDirectStreamUrl(baseUrl, embyItemId, token, profile.GetEffectiveServerType(), mediaSourceId);
+        return (url, token, null);
+    }
+
+    public async Task<bool> SetPlayedStatusForProfileAsync(
+        EmbyServerProfile profile,
+        string embyItemId,
+        bool played,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            return await _silo.SetPlayedStatusAsync(baseUrl, token, profile.SiloProfileId, embyItemId, played, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.IsNullOrWhiteSpace(uid)) return false;
+        using var req = new HttpRequestMessage(played ? HttpMethod.Post : HttpMethod.Delete, $"{baseUrl}{profile.GetApiPrefix()}/Users/{Uri.EscapeDataString(uid)}/PlayedItems/{Uri.EscapeDataString(embyItemId)}");
+        PrepareHeaders(req, token);
+        using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+        return resp.IsSuccessStatusCode;
+    }
+
+    public async Task<bool> SetFavoriteStatusForProfileAsync(
+        EmbyServerProfile profile,
+        string embyItemId,
+        bool isFavorite,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            return await _silo.SetFavoriteStatusAsync(baseUrl, token, profile.SiloProfileId, embyItemId, isFavorite, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.IsNullOrWhiteSpace(uid)) return false;
+        using var req = new HttpRequestMessage(isFavorite ? HttpMethod.Post : HttpMethod.Delete, $"{baseUrl}{profile.GetApiPrefix()}/Users/{Uri.EscapeDataString(uid)}/FavoriteItems/{Uri.EscapeDataString(embyItemId)}");
+        PrepareHeaders(req, token);
+        using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+        return resp.IsSuccessStatusCode;
+    }
+
+    public async Task<bool> SyncProgressForProfileAsync(
+        EmbyServerProfile profile,
+        string embyItemId,
+        long positionTicks,
+        long? durationTicks,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, _, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            return await _silo.SyncProgressAsync(baseUrl, token, profile.SiloProfileId, embyItemId, positionTicks, durationTicks, cancellationToken).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    public async Task<List<SiloProgressItemDto>> GetSiloInProgressAsync(
+        EmbyServerProfile profile,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, _, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+        {
+            return new List<SiloProgressItemDto>();
+        }
+
+        return await _silo.GetInProgressAsync(baseUrl, token, profile.SiloProfileId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<List<SiloCatalogItemDto>> GetSiloFavoritesAsync(
+        EmbyServerProfile profile,
+        CancellationToken cancellationToken = default)
+    {
+        var (baseUrl, token, _, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+        {
+            return new List<SiloCatalogItemDto>();
+        }
+
+        return await _silo.GetFavoritesAsync(baseUrl, token, profile.SiloProfileId, cancellationToken).ConfigureAwait(false);
     }
 
     public string GetDirectStreamUrl(

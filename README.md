@@ -2,7 +2,7 @@
 
 # 🎬 Jellyfin Emby Federation & Bridge Plugin (`Jellyfin.Plugin.Emby`)
 
-**Emby & Jellyfin Server Federation, Metadata Sync, and Stream Bridge for Jellyfin 10.10+ & 12.x**
+**Emby, Jellyfin & Silo Server Federation, Metadata Sync, and Stream Bridge for Jellyfin 10.10+ & 12.x**
 
 [![.NET 10.0](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Jellyfin 10.10+ | 12.x](https://img.shields.io/badge/Jellyfin-10.10%2B%20%7C%2012.x-00A4DC?logo=jellyfin&logoColor=white)](https://jellyfin.org/)
@@ -10,7 +10,7 @@
 [![Seerr Guard](https://img.shields.io/badge/Seerr%20Guard-Jellyseerr%20%2B%20Overseerr-E5A00D)](https://github.com/Fallenbagel/jellyseerr)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-*Integrates remote Emby and Jellyfin media servers into Jellyfin with automatic server-type detection, per-server dedicated libraries, 1:1 metadata mirroring, `.strm` direct-play or proxied streaming, Quick Connect pairing, poster & offline-status badges, multi-quality stream selection, configurable API rate-limiting, external web links, and a Seerr / Sonarr / Radarr duplicate request guard.*
+*Integrates remote Emby, Jellyfin, and Silo (`/api/v2`) media servers into Jellyfin with automatic server-type detection, per-server dedicated libraries, library include/exclude filtering, 1:1 metadata mirroring, `.strm` direct-play or proxied streaming, Quick Connect pairing, poster & offline-status badges, multi-quality stream selection, configurable API rate-limiting, external web links, and a Seerr / Sonarr / Radarr duplicate request guard.*
 
 </div>
 
@@ -85,10 +85,10 @@ flowchart TD
         SEERR_GUARD["🛡️ Seerr Request Interceptor\n(Auto-Decline & Arr Cleanup)"]
     end
 
-    subgraph EmbyServer["Remote Peer Emby Server"]
-        EMBY_API["🟢 Emby REST API\n(/Items, /Videos, /Users)"]
-        EMBY_STREAM["⚡ Direct Stream Delivery\n(/Videos/{id}/stream?static=true)"]
-        EMBY_WEB["💻 Emby Web Client\n(/web/index.html#!/item?id=...)"]
+    subgraph EmbyServer["Remote Peer Server (Emby / Jellyfin / Silo)"]
+        EMBY_API["🟢 Remote REST API\n(Emby /emby/*, Jellyfin /*, Silo /api/v2/*)"]
+        EMBY_STREAM["⚡ Stream Delivery\n(Direct Play or Auth-Proxied /api/v2/stream)"]
+        EMBY_WEB["💻 Remote Web Client\n(/web/... or /item/{id})"]
     end
 
     subgraph ArrStack["Request Stack"]

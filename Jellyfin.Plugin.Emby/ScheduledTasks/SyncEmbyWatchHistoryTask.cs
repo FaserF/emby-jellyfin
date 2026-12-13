@@ -147,6 +147,52 @@ public class SyncEmbyWatchHistoryTask : IScheduledTask
                         _userDataManager.SaveUserData(user, candidate, userData, MediaBrowser.Model.Entities.UserDataSaveReason.Import, cancellationToken);
                     }
                 }
+                foreach (var siloProfile in config.GetEffectiveServerProfiles().Where(p => p.GetEffectiveServerType() == RemoteServerType.Silo && p.EnablePlayheadSync))
+                {
+                    var siloProgress = await client.GetSiloInProgressAsync(siloProfile, cancellationToken).ConfigureAwait(false);
+                    foreach (var sp in siloProgress)
+                    {
+                        var candidate = allLibraryItems.FirstOrDefault(e =>
+                            string.Equals(EmbyIdKeys.GetItemId(e.ProviderIds), sp.MediaItemId, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(EmbyIdKeys.ExtractItemIdFromPath(e.Path), sp.MediaItemId, StringComparison.OrdinalIgnoreCase));
+                        if (candidate == null) continue;
+
+                        var userData = _userDataManager.GetUserData(user, candidate);
+                        if (userData == null) continue;
+
+                        var ticks = sp.PositionMs * TimeSpan.TicksPerMillisecond;
+                        if (sp.Completed && !userData.Played)
+                        {
+                            userData.Played = true;
+                            userData.PlaybackPositionTicks = 0;
+                            userData.PlayCount = Math.Max(1, userData.PlayCount);
+                            userData.LastPlayedDate = DateTime.UtcNow;
+                            _userDataManager.SaveUserData(user, candidate, userData, MediaBrowser.Model.Entities.UserDataSaveReason.Import, cancellationToken);
+                        }
+                        else if (ticks > 0 && Math.Abs(userData.PlaybackPositionTicks - ticks) > TimeSpan.FromSeconds(10).Ticks)
+                        {
+                            userData.PlaybackPositionTicks = ticks;
+                            userData.LastPlayedDate = DateTime.UtcNow;
+                            _userDataManager.SaveUserData(user, candidate, userData, MediaBrowser.Model.Entities.UserDataSaveReason.Import, cancellationToken);
+                        }
+                    }
+
+                    var siloFavs = await client.GetSiloFavoritesAsync(siloProfile, cancellationToken).ConfigureAwait(false);
+                    foreach (var sf in siloFavs)
+                    {
+                        var candidate = allLibraryItems.FirstOrDefault(e =>
+                            string.Equals(EmbyIdKeys.GetItemId(e.ProviderIds), sf.ContentId, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(EmbyIdKeys.ExtractItemIdFromPath(e.Path), sf.ContentId, StringComparison.OrdinalIgnoreCase));
+                        if (candidate == null) continue;
+
+                        var userData = _userDataManager.GetUserData(user, candidate);
+                        if (userData != null && !userData.IsFavorite)
+                        {
+                            userData.IsFavorite = true;
+                            _userDataManager.SaveUserData(user, candidate, userData, MediaBrowser.Model.Entities.UserDataSaveReason.Import, cancellationToken);
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {

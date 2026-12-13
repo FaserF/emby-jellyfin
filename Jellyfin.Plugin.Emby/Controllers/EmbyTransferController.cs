@@ -79,7 +79,9 @@ public class EmbyTransferController : ControllerBase
             p.EnableFavoriteSync,
             p.ApiRequestDelayMs,
             p.LastSyncUtc,
-            p.LastSyncItemCount
+            p.LastSyncItemCount,
+            p.ExcludedLibraries,
+            p.IncludedLibraries
         });
 
         return Ok(new
@@ -172,6 +174,10 @@ public class EmbyTransferController : ControllerBase
                     IsOnline = prev?.IsOnline ?? true,
                     LastHealthCheckUtc = prev?.LastHealthCheckUtc,
                     LastError = prev?.LastError ?? string.Empty,
+                    SiloProfileId = prev?.SiloProfileId ?? string.Empty,
+                    RefreshToken = prev?.RefreshToken ?? string.Empty,
+                    ExcludedLibraries = dto.ExcludedLibraries ?? prev?.ExcludedLibraries ?? new List<string>(),
+                    IncludedLibraries = dto.IncludedLibraries ?? prev?.IncludedLibraries ?? new List<string>(),
                     UserAccounts = prev?.UserAccounts ?? new List<EmbyUserAccountEntry>()
                 });
             }
@@ -313,6 +319,8 @@ public class ServerProfileDto
     public int? ReauthenticateIntervalDays { get; set; }
     public int? MinReleaseYear { get; set; }
     public bool? IncludeUnknownYear { get; set; }
+    public List<string>? ExcludedLibraries { get; set; }
+    public List<string>? IncludedLibraries { get; set; }
 }
 
 public class TestServerProfileRequest

@@ -70,24 +70,67 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
             return list;
         }
 
+        var config = Config;
+        var profiles = config.GetEffectiveServerProfiles(includeDisabled: true);
+        var normalizedPath = (item.Path ?? string.Empty).Replace('\\', '/');
+        var profile = profiles.FirstOrDefault(p =>
+            p.LibraryMode == ProfileLibraryMode.Dedicated &&
+            normalizedPath.Contains($"/profiles/{p.GetProfileSlug()}/", StringComparison.OrdinalIgnoreCase))
+            ?? profiles.FirstOrDefault(p => p.Enabled)
+            ?? profiles.FirstOrDefault();
+
         using var client = CreateClient();
-        var (baseUrl, token, _, _) = await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
+        if (profile != null && profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        {
+            var siloItem = await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(siloItem?.RemotePrimaryImageUrl))
+            {
+                list.Add(new RemoteImageInfo
+                {
+                    ProviderName = Name,
+                    Type = ImageType.Primary,
+                    Url = siloItem.RemotePrimaryImageUrl
+                });
+            }
+
+            if (item is Movie or Series && !string.IsNullOrWhiteSpace(siloItem?.RemoteBackdropImageUrl))
+            {
+                list.Add(new RemoteImageInfo
+                {
+                    ProviderName = Name,
+                    Type = ImageType.Backdrop,
+                    Url = siloItem.RemoteBackdropImageUrl
+                });
+            }
+
+            return list;
+        }
+
+        var (baseUrl, token, _, _) = profile != null
+            ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
+            : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
         {
             return list;
         }
 
+        var srvType = profile?.GetEffectiveServerType();
         list.Add(new RemoteImageInfo
         {
             ProviderName = Name,
             Type = ImageType.Primary,
-            Url = client.GetPrimaryImageUrl(baseUrl, embyId, token)
+            Url = client.GetPrimaryImageUrl(baseUrl, embyId, token, serverType: srvType)
         });
 
         if (item is Movie or Series)
         {
             list.Add(new RemoteImageInfo
             {
+                ProviderName = Name,
+                Type = ImageType.Backdrop,
+                Url = client.GetBackdropImageUrl(baseUrl, embyId, token, serverType: srvType)
+            });
+        }
                 ProviderName = Name,
                 Type = ImageType.Backdrop,
                 Url = client.GetBackdropImageUrl(baseUrl, embyId, token)
