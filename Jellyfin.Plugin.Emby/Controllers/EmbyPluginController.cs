@@ -602,6 +602,7 @@ public class EmbyPluginController : ControllerBase
         [FromRoute] string? filename = null,
         [FromQuery] bool proxy = false,
         [FromQuery] string? profileId = null,
+        [FromQuery] string? mediaSourceId = null,
         CancellationToken cancellationToken = default)
     {
         using var client = CreateClient();
@@ -618,41 +619,85 @@ public class EmbyPluginController : ControllerBase
             return NotFound("Remote server not configured");
         }
 
-        var targetUrl = client.GetDirectStreamUrl(baseUrl, embyItemId, token, profile?.GetEffectiveServerType());
+        var targetUrl = client.GetDirectStreamUrl(baseUrl, embyItemId, token, profile?.GetEffectiveServerType(), mediaSourceId);
         if (!proxy && Config.UseDirectEmbyStreamUrls)
         {
+            if (profile != null && !await client.CheckServerHealthAsync(profile, cancellationToken).ConfigureAwait(false))
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, $"Remote server '{profile.Name}' is currently offline or unreachable.");
+            }
+
             return Redirect(targetUrl);
         }
 
-        using var req = new HttpRequestMessage(HttpMethod.Get, targetUrl);
-        if (Request.Headers.TryGetValue("Range", out var rangeHeader))
+        try
         {
-            req.Headers.TryAddWithoutValidation("Range", rangeHeader.ToArray());
+            HttpResponseMessage? resp = null;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, targetUrl);
+                if (Request.Headers.TryGetValue("Range", out var rangeHeader))
+                {
+                    req.Headers.TryAddWithoutValidation("Range", rangeHeader.ToArray());
+                }
+
+                resp = await client.HttpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                if ((resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden) &&
+                    attempt == 0 && profile != null)
+                {
+                    resp.Dispose();
+                    resp = null;
+                    var refreshed = await client.EnsureAuthenticatedAsync(profile, null, cancellationToken, forceReauth: true).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(refreshed.Token))
+                    {
+                        targetUrl = client.GetDirectStreamUrl(refreshed.BaseUrl, embyItemId, refreshed.Token, profile.GetEffectiveServerType(), mediaSourceId);
+                        continue;
+                    }
+                }
+                break;
+            }
+
+            if (resp == null)
+            {
+                return StatusCode(StatusCodes.Status502BadGateway, "Upstream stream unavailable.");
+            }
+
+            using (resp)
+            {
+                Response.StatusCode = (int)resp.StatusCode;
+
+                if (resp.Content.Headers.ContentRange != null)
+                {
+                    Response.Headers["Content-Range"] = resp.Content.Headers.ContentRange.ToString();
+                }
+
+                if (resp.Content.Headers.ContentLength.HasValue)
+                {
+                    Response.ContentLength = resp.Content.Headers.ContentLength.Value;
+                }
+
+                Response.Headers["Accept-Ranges"] = "bytes";
+                Response.ContentType = resp.Content.Headers.ContentType?.ToString() ?? "video/x-matroska";
+
+                if (!HttpMethods.IsHead(Request.Method))
+                {
+                    await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                    await stream.CopyToAsync(Response.Body, 262144, cancellationToken).ConfigureAwait(false);
+                }
+
+                return new EmptyResult();
+            }
         }
-
-        using var resp = await client.HttpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        Response.StatusCode = (int)resp.StatusCode;
-
-        if (resp.Content.Headers.ContentRange != null)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            Response.Headers["Content-Range"] = resp.Content.Headers.ContentRange.ToString();
+            if (profile != null)
+            {
+                profile.IsOnline = false;
+                profile.LastError = ex.Message;
+            }
+            _logger.LogWarning(ex, "Remote stream failed for item {ItemId} on {Server}", embyItemId, profile?.Name ?? "default");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, $"Remote server '{profile?.Name ?? "Remote"}' is currently unreachable.");
         }
-
-        if (resp.Content.Headers.ContentLength.HasValue)
-        {
-            Response.ContentLength = resp.Content.Headers.ContentLength.Value;
-        }
-
-        Response.Headers["Accept-Ranges"] = "bytes";
-        Response.ContentType = resp.Content.Headers.ContentType?.ToString() ?? "video/x-matroska";
-
-        if (!HttpMethods.IsHead(Request.Method))
-        {
-            await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            await stream.CopyToAsync(Response.Body, 262144, cancellationToken).ConfigureAwait(false);
-        }
-
-        return new EmptyResult();
     }
 
     [HttpPost("seerr/test")]

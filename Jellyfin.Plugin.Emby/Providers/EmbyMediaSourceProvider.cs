@@ -104,13 +104,19 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                 var container = !string.IsNullOrWhiteSpace(embySource.Container) ? embySource.Container : "mkv";
                 var isDirectPlayContainer = true;
 
-                var profileQuery = profile != null && !string.IsNullOrWhiteSpace(profile.Id)
-                    ? $"?profileId={Uri.EscapeDataString(profile.Id)}"
-                    : string.Empty;
                 var mediaSourceIdArg = sourceIndex > 0 && !string.IsNullOrWhiteSpace(embySource.Id) ? embySource.Id : null;
-                var streamUrl = config.UseDirectEmbyStreamUrls
-                    ? client.GetDirectStreamUrl(baseUrl, embyId, token, profile?.GetEffectiveServerType(), mediaSourceIdArg)
-                    : $"http://127.0.0.1:8096/api/embyPlugin/stream/{embyId}/stream.{container}{profileQuery}";
+                var queryParts = new List<string>();
+                if (profile != null && !string.IsNullOrWhiteSpace(profile.Id))
+                {
+                    queryParts.Add($"profileId={Uri.EscapeDataString(profile.Id)}");
+                }
+                if (!string.IsNullOrWhiteSpace(mediaSourceIdArg))
+                {
+                    queryParts.Add($"mediaSourceId={Uri.EscapeDataString(mediaSourceIdArg)}");
+                }
+                var profileQuery = queryParts.Count > 0 ? $"?{string.Join("&", queryParts)}" : string.Empty;
+                // Always route through the local plugin stream endpoint so 401 re-auth and offline 503 handling work cleanly
+                var streamUrl = $"http://127.0.0.1:8096/api/embyPlugin/stream/{embyId}/stream.{container}{profileQuery}";
 
                 var streams = new List<MediaStream>();
                 int? defaultAudioIdx = null;
