@@ -115,8 +115,14 @@ public sealed class EmbyApiClient : IDisposable
 
     public async Task<bool> CheckServerHealthAsync(
         EmbyServerProfile profile,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool force = false)
     {
+        if (!force && profile.LastHealthCheckUtc.HasValue && (DateTime.UtcNow - profile.LastHealthCheckUtc.Value).TotalSeconds < 60)
+        {
+            return profile.IsOnline;
+        }
+
         var baseUrl = profile.GetNormalizedUrl();
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
