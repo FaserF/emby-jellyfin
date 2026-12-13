@@ -3,282 +3,198 @@
 <head>
     <meta charset="utf-8">
     <title>Media Federation &amp; Bridge</title>
+    <style>
+        .mf-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 18px; border-bottom: 1px solid #27272a; padding-bottom: 10px; }
+        .mf-tab { padding: 8px 14px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: #d4d4d8; cursor: pointer; font-size: 13px; font-weight: 600; }
+        .mf-tab.active { background: #52B54B; color: #fff; border-color: #52B54B; }
+        .mf-panel { display: none; }
+        .mf-panel.active { display: block; }
+        .mf-card { background: #18181b; border: 1px solid #27272a; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+        .mf-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+        .mf-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+        .mf-srv-card { background: #09090b; border: 1px solid #27272a; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+        .mf-srv-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .mf-srv-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #a1a1aa; }
+        .mf-pill { padding: 2px 8px; border-radius: 999px; background: #27272a; color: #e4e4e7; font-size: 11px; }
+        .mf-btn-sm { padding: 5px 10px; border-radius: 6px; border: none; cursor: pointer; font-size: 12px; font-weight: 600; }
+    </style>
 </head>
 <body>
     <div id="EmbyConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
         <div data-role="content">
             <div class="content-primary">
                 <form id="EmbyConfigForm">
-                    <!-- Quick-Setup Wizard -->
-                    <div class="verticalSection">
-                        <h2 class="sectionTitle">🚀 Media Federation Quick-Setup Wizard</h2>
-                        <p style="color:#ccc;">Connect your remote Emby, Jellyfin, and Silo servers, map per-user accounts, and sync your catalog. Advanced rate-limit and Seerr Guard options are collapsed below.</p>
-
-                        <!-- Live Readiness Checklist -->
-                        <div style="background:#18181b;border:1px solid #333;border-radius:8px;padding:14px;margin-bottom:16px;">
-                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-                                <strong style="font-size:14px;">🩺 Live Readiness Checklist</strong>
-                                <button is="emby-button" type="button" id="btnRefreshEmbyDiag" class="raised" style="padding:4px 10px;font-size:12px;">
-                                    <span>🔄 Refresh Status</span>
-                                </button>
-                            </div>
-                            <div id="embyDiagBadges" style="display:flex;flex-wrap:wrap;gap:8px;font-size:13px;">Checking federation status...</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                        <div>
+                            <h2 class="sectionTitle" style="margin:0;">Media Federation &amp; Bridge</h2>
+                            <p style="color:#a1a1aa;margin:4px 0 0;font-size:13px;">Unified multi-server federation for Emby, Jellyfin, and Silo with priority deduplication and Seerr integration.</p>
                         </div>
-
-                        <!-- Step 1: Remote Emby Server Connection -->
-                        <div style="background:#18181b;border:1px solid #52B54B;border-radius:8px;padding:16px;margin-bottom:16px;">
-                            <h3 style="margin-top:0;color:#52B54B;">Step 1 — Connect Remote Emby Server</h3>
-                            <div class="inputContainer">
-                                <label class="inputLabel" for="txtEmbyServerUrl">Emby Server URL</label>
-                                <input id="txtEmbyServerUrl" type="url" is="emby-input" placeholder="https://emby.example.com" />
-                            </div>
-                            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                                <div class="inputContainer" style="flex:1;min-width:200px;">
-                                    <label class="inputLabel" for="txtEmbyUsername">Emby Username</label>
-                                    <input id="txtEmbyUsername" type="text" is="emby-input" placeholder="Username" />
-                                </div>
-                                <div class="inputContainer" style="flex:1;min-width:200px;">
-                                    <label class="inputLabel" for="txtEmbyPassword">Emby Password</label>
-                                    <input id="txtEmbyPassword" type="password" is="emby-input" placeholder="Password" />
-                                </div>
-                            </div>
-                            <div class="inputContainer">
-                                <label class="inputLabel" for="txtEmbyApiKey">Emby Access Token / API Key (Auto-filled on Test)</label>
-                                <input id="txtEmbyApiKey" type="password" is="emby-input" placeholder="Auto-populated upon successful test" />
-                            </div>
-                            <div style="display:flex;gap:10px;margin-top:10px;align-items:center;flex-wrap:wrap;">
-                                <button is="emby-button" type="button" id="btnTestEmbyConnection" class="raised button-submit" style="background:#52B54B;color:#fff;">
-                                    <span>🔍 Test &amp; Save Connection</span>
-                                </button>
-                                <button is="emby-button" type="button" id="btnTriggerEmbySync" class="raised" style="background:#27272a;color:#fff;border:1px solid #52B54B;">
-                                    <span>⚡ Sync Emby Library Now</span>
-                                </button>
-                                <div id="embyConnStatus" style="font-size:13px;font-weight:bold;"></div>
-                            </div>
-                        </div>
-
-                        <!-- Step 2: Interactive Multi-User Account Mapping -->
-                        <div style="background:#18181b;border:1px solid #333;border-radius:8px;padding:16px;margin-bottom:20px;">
-                            <h3 style="margin-top:0;">Step 2 — Multi-User Account Mapping (Optional)</h3>
-                            <p style="font-size:13px;color:#aaa;margin-top:0;">Map Jellyfin users to their own Emby accounts for personal watch history and favorites, or allow fallback to the primary Emby connection.</p>
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label">
-                                    <input id="chkEnablePublicFallback" type="checkbox" is="emby-checkbox" />
-                                    <span>Allow unlinked Jellyfin users to stream via Primary Emby Account</span>
-                                </label>
-                            </div>
-                            <div class="inputContainer">
-                                <label class="inputLabel" for="selectPrimaryJellyfinUser">Primary Jellyfin Admin / Default User</label>
-                                <select is="emby-select" id="selectPrimaryJellyfinUser" class="emby-select-withcolor emby-select"></select>
-                            </div>
-                            <div style="background:#111;border:1px solid #2a2a2a;border-radius:6px;padding:12px;margin-top:12px;">
-                                <strong style="font-size:13px;">🔗 Link a Specific Jellyfin User</strong>
-                                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:flex-end;">
-                                    <div class="inputContainer" style="flex:1;min-width:160px;margin-bottom:0;">
-                                        <label class="inputLabel" for="selectMapJellyfinUser">Jellyfin User</label>
-                                        <select is="emby-select" id="selectMapJellyfinUser" class="emby-select-withcolor emby-select"></select>
-                                    </div>
-                                    <div class="inputContainer" style="flex:1;min-width:150px;margin-bottom:0;">
-                                        <label class="inputLabel" for="txtMapEmbyUsername">Emby Username</label>
-                                        <input id="txtMapEmbyUsername" type="text" is="emby-input" placeholder="Emby username" />
-                                    </div>
-                                    <div class="inputContainer" style="flex:1;min-width:150px;margin-bottom:0;">
-                                        <label class="inputLabel" for="txtMapEmbyPassword">Emby Password</label>
-                                        <input id="txtMapEmbyPassword" type="password" is="emby-input" placeholder="Password" />
-                                    </div>
-                                    <button is="emby-button" type="button" id="btnLinkMappedUser" class="raised button-submit" style="background:#52B54B;color:#fff;">
-                                        <span>🔗 Link User</span>
-                                    </button>
-                                </div>
-                                <div id="embyMapStatus" style="font-size:12px;margin-top:8px;"></div>
-                            </div>
-                            <div id="linkedUsersTable" style="margin-top:14px;">Loading user mappings...</div>
+                        <div style="display:flex;gap:8px;">
+                            <button is="emby-button" type="button" id="btnRunEmbySyncNow" class="raised" style="background:#2563eb;color:#fff;padding:8px 14px;"><span>🔄 Sync Now</span></button>
+                            <button is="emby-button" type="submit" class="raised button-submit" style="background:#52B54B;color:#fff;padding:8px 16px;"><span>💾 Save All</span></button>
                         </div>
                     </div>
 
-                    <!-- Collapsible Advanced Settings -->
-                    <details style="background:#141417;border:1px solid #2e2e32;border-radius:8px;padding:12px 16px;margin-bottom:14px;">
-                        <summary style="cursor:pointer;font-weight:bold;font-size:15px;">📁 Advanced: Library Federation &amp; .strm Generator</summary>
-                        <div style="margin-top:14px;">
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label"><input id="chkEnableLibraryFederation" type="checkbox" is="emby-checkbox" /><span>Enable Automatic Emby Library Federation (.strm + .nfo sidecars)</span></label>
+                    <div class="mf-tabs">
+                        <button type="button" class="mf-tab active" data-tab="servers">Servers &amp; Status</button>
+                        <button type="button" class="mf-tab" data-tab="sync">Sync &amp; Stealth</button>
+                        <button type="button" class="mf-tab" data-tab="seerr">Seerr &amp; Arr Bridge</button>
+                        <button type="button" class="mf-tab" data-tab="users">User Mapping</button>
+                        <button type="button" class="mf-tab" data-tab="tools">Transfers &amp; Tools</button>
+                    </div>
+
+                    <!-- TAB 1: SERVERS & STATUS -->
+                    <div class="mf-panel active" id="panel-servers">
+                        <div class="mf-card">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+                                <strong style="font-size:14px;">Live Federation Status</strong>
+                                <button type="button" id="btnRefreshEmbyDiag" class="mf-btn-sm" style="background:#27272a;color:#fff;">Refresh Status</button>
                             </div>
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label"><input id="chkEnableMoviesFederation" type="checkbox" is="emby-checkbox" /><span>Sync Movies</span></label>
+                            <div id="embyDiagBadges" style="display:flex;flex-wrap:wrap;gap:8px;font-size:13px;">Loading status...</div>
+                            <div id="lblLastSyncStatus" style="margin-top:8px;font-size:12px;color:#a1a1aa;"></div>
+                            <div id="embySyncActionResult" style="margin-top:6px;font-size:12px;color:#a1a1aa;"></div>
+                        </div>
+
+                        <div class="mf-card">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                                <strong style="font-size:14px;">Configured Remote Servers (Live Server State)</strong>
+                                <button type="button" id="btnNewServerProfile" class="mf-btn-sm" style="background:#52B54B;color:#fff;">+ Add Server</button>
                             </div>
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label"><input id="chkEnableSeriesFederation" type="checkbox" is="emby-checkbox" /><span>Sync TV Series, Seasons &amp; Episodes</span></label>
-                            </div>
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label"><input id="chkAttachToExistingLibraries" type="checkbox" is="emby-checkbox" /><span>Merge into existing libraries (Filme / Serien)</span></label>
-                            </div>
-                            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                                <div class="inputContainer" style="flex:1;min-width:200px;">
-                                    <label class="inputLabel" for="txtTargetMoviesLibrary">Target Movies Library Folder</label>
-                                    <input id="txtTargetMoviesLibrary" type="text" is="emby-input" value="Filme" />
+                            <div id="embyServersList">Loading servers...</div>
+
+                            <div id="serverEditorBox" style="display:none;margin-top:14px;padding:14px;background:#09090b;border:1px solid #3f3f46;border-radius:8px;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                                    <strong id="srvEditorTitle" style="font-size:13px;">Edit Server</strong>
+                                    <button type="button" id="btnCancelSrvEdit" class="mf-btn-sm" style="background:#27272a;color:#fff;">Cancel</button>
                                 </div>
-                                <div class="inputContainer" style="flex:1;min-width:200px;">
-                                    <label class="inputLabel" for="txtTargetSeriesLibrary">Target TV Series Library Folder</label>
-                                    <input id="txtTargetSeriesLibrary" type="text" is="emby-input" value="Serien" />
+                                <input type="hidden" id="srvEditIdx" value="-1" />
+                                <div class="mf-grid-3">
+                                    <div class="inputContainer"><label class="inputLabel" for="srvName">Name</label><input is="emby-input" type="text" id="srvName" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvUrl">Server URL</label><input is="emby-input" type="text" id="srvUrl" placeholder="https://..." /></div>
+                                    <div class="selectContainer"><label class="selectLabel" for="srvType">Server Type</label><select is="emby-select" id="srvType"><option value="Auto">Auto</option><option value="Emby">Emby</option><option value="Jellyfin">Jellyfin</option><option value="Silo">Silo</option></select></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvPriority">Priority (10=Primary, 20-30=Secondary)</label><input is="emby-input" type="number" id="srvPriority" min="1" max="999" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvMinYear">Cutoff Year (e.g. 2009 = keep &gt;=2010, 0=All)</label><input is="emby-input" type="number" id="srvMinYear" min="0" max="2100" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvDelayMs">Request Delay (ms)</label><input is="emby-input" type="number" id="srvDelayMs" min="0" max="10000" /></div>
+                                    <div class="selectContainer"><label class="selectLabel" for="srvLibMode">Library Mode</label><select is="emby-select" id="srvLibMode"><option value="Shared">Shared</option><option value="Dedicated">Dedicated</option></select></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvMoviesLib">Movies Library Name</label><input is="emby-input" type="text" id="srvMoviesLib" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvSeriesLib">Series Library Name</label><input is="emby-input" type="text" id="srvSeriesLib" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvUsername">Username</label><input is="emby-input" type="text" id="srvUsername" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvPassword">Password (leave blank to keep)</label><input is="emby-input" type="password" id="srvPassword" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvApiKey">API Key (optional)</label><input is="emby-input" type="text" id="srvApiKey" /></div>
                                 </div>
-                            </div>
-                            <div class="inputContainer">
-                                <label class="inputLabel" for="txtStrmLibraryPath">Federated Library Base Path</label>
-                                <input id="txtStrmLibraryPath" type="text" is="emby-input" value="/data/emby" />
-                            </div>
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label"><input id="chkUseDirectEmbyStreamUrls" type="checkbox" is="emby-checkbox" /><span>Direct Emby Stream URLs in .strm files</span></label>
+                                <div class="mf-grid-2" style="margin-top:8px;">
+                                    <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="srvEnabled" /><span>Enabled</span></label>
+                                    <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="srvIncludeUnknownYear" /><span>Include Unknown Year</span></label>
+                                </div>
+                                <div style="margin-top:10px;display:flex;gap:8px;">
+                                    <button type="button" id="btnSaveServerProfile" class="mf-btn-sm" style="background:#52B54B;color:#fff;padding:8px 14px;">Save Server Profile</button>
+                                </div>
                             </div>
                         </div>
-                    </details>
 
-                    <details style="background:#141417;border:1px solid #2e2e32;border-radius:8px;padding:12px 16px;margin-bottom:14px;">
-                        <summary style="cursor:pointer;font-weight:bold;font-size:15px;">🛡️ Advanced: Remote Emby Protection, Limits &amp; Watch History</summary>
-                        <div style="margin-top:14px;">
-                            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                                <div class="inputContainer" style="flex:1;min-width:200px;">
-                                    <label class="inputLabel" for="txtSyncIntervalHours">Sync Schedule Interval (Hours)</label>
-                                    <input id="txtSyncIntervalHours" type="number" min="1" max="168" is="emby-input" value="24" />
-                                </div>
-                                <div class="inputContainer" style="flex:1;min-width:200px;">
-                                    <label class="inputLabel" for="txtApiRequestDelayMs">API Request Throttle Delay (ms)</label>
-                                    <input id="txtApiRequestDelayMs" type="number" min="0" max="2000" is="emby-input" value="50" />
-                                </div>
+                        <div class="mf-card">
+                            <strong style="font-size:14px;">Primary Legacy Server Fallback</strong>
+                            <div class="mf-grid-2" style="margin-top:10px;">
+                                <div class="inputContainer"><label class="inputLabel" for="txtEmbyServerUrl">Primary Server URL</label><input is="emby-input" type="text" id="txtEmbyServerUrl" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtEmbyUsername">Username</label><input is="emby-input" type="text" id="txtEmbyUsername" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtEmbyPassword">Password</label><input is="emby-input" type="password" id="txtEmbyPassword" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtEmbyApiKey">API Key</label><input is="emby-input" type="text" id="txtEmbyApiKey" /></div>
                             </div>
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label"><input id="chkEnableIncrementalSync" type="checkbox" is="emby-checkbox" checked /><span>Enable Incremental Sync (MinDateLastSaved)</span></label>
-                            </div>
-                            <div id="lblLastSyncStatus" style="margin:6px 0 12px;font-size:12px;color:#888;"></div>
-                            <div class="checkboxContainer"><label class="emby-checkbox-label"><input id="chkEnablePlayheadSync" type="checkbox" is="emby-checkbox" /><span>Bi-Directional Playhead &amp; Watched State Sync</span></label></div>
-                            <div class="checkboxContainer"><label class="emby-checkbox-label"><input id="chkEnableFavoriteSync" type="checkbox" is="emby-checkbox" /><span>Bi-Directional Favorites (♥️) Sync</span></label></div>
-                            <div class="checkboxContainer"><label class="emby-checkbox-label"><input id="chkFetchArtworkFromEmby" type="checkbox" is="emby-checkbox" /><span>Use Remote Emby Artwork</span></label></div>
-                        </div>
-                    </details>
-
-                    <details style="background:#141417;border:1px solid #2e2e32;border-radius:8px;padding:12px 16px;margin-bottom:18px;">
-                        <summary style="cursor:pointer;font-weight:bold;font-size:15px;">🚫 Advanced: Seerr / Jellyseerr &amp; Sonarr / Radarr Request Guard</summary>
-                        <div style="margin-top:14px;">
-                            <div class="checkboxContainer">
-                                <label class="emby-checkbox-label"><input id="chkEnableSeerrRequestGuard" type="checkbox" is="emby-checkbox" /><span>Enable Seerr &amp; Arr Duplicate Request Guard</span></label>
-                            </div>
-                            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                                <div class="inputContainer" style="flex:1;min-width:200px;"><label class="inputLabel" for="txtSeerrUrl">Jellyseerr / Overseerr URL</label><input id="txtSeerrUrl" type="url" is="emby-input" placeholder="http://jellyseerr:5055" /></div>
-                                <div class="inputContainer" style="flex:1;min-width:200px;"><label class="inputLabel" for="txtSeerrApiKey">Seerr API Key</label><input id="txtSeerrApiKey" type="password" is="emby-input" /></div>
-                            </div>
-                            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                                <div class="inputContainer" style="flex:1;min-width:200px;"><label class="inputLabel" for="txtSonarrUrl">Sonarr URL (Optional)</label><input id="txtSonarrUrl" type="url" is="emby-input" placeholder="http://sonarr:8989" /></div>
-                                <div class="inputContainer" style="flex:1;min-width:200px;"><label class="inputLabel" for="txtSonarrApiKey">Sonarr API Key</label><input id="txtSonarrApiKey" type="password" is="emby-input" /></div>
-                            </div>
-                            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                                <div class="inputContainer" style="flex:1;min-width:200px;"><label class="inputLabel" for="txtRadarrUrl">Radarr URL (Optional)</label><input id="txtRadarrUrl" type="url" is="emby-input" placeholder="http://radarr:7878" /></div>
-                                <div class="inputContainer" style="flex:1;min-width:200px;"><label class="inputLabel" for="txtRadarrApiKey">Radarr API Key</label><input id="txtRadarrApiKey" type="password" is="emby-input" /></div>
-                            </div>
-                            <div style="background:#111;border:1px solid #333;border-radius:6px;padding:12px;margin:10px 0;">
-                                <div style="font-size:12px;color:#ccc;font-weight:bold;">🔗 Seerr Webhook URL:</div>
-                                <code id="lblSeerrWebhookUrl" style="display:block;margin-top:4px;color:#52B54B;font-size:13px;word-break:break-all;">http://localhost:8096/api/embyPlugin/webhook/seerr</code>
-                            </div>
-                            <div style="display:flex;gap:10px;margin-top:10px;align-items:center;">
-                                <button is="emby-button" type="button" id="btnTestSeerrConnection" class="raised" style="background:#27272a;color:#fff;border:1px solid #52B54B;">
-                                    <span>🔍 Test Seerr &amp; Arr Connection</span>
-                                </button>
-                                <div id="seerrConnStatus" style="font-size:13px;font-weight:bold;"></div>
+                            <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+                                <button type="button" id="btnTestEmbyAuth" class="mf-btn-sm" style="background:#27272a;color:#fff;">Test Connection</button>
+                                <span id="embyAuthTestResult" style="font-size:12px;color:#a1a1aa;"></span>
                             </div>
                         </div>
-                    </details>
+                    </div>
 
-                    <details style="margin-bottom:14px;background:rgba(255,255,255,0.03);border:1px solid #333;border-radius:8px;padding:10px 14px;">
-                        <summary style="cursor:pointer;font-weight:bold;font-size:15px;">🌐 Multi-Server Profiles &amp; Full-Download Transfer Queue</summary>
-                        <div style="margin-top:14px;">
-                            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
-                                <div class="inputContainer">
-                                    <label class="inputLabel" for="selDefaultSyncMode">Default Sync Mode</label>
-                                    <select id="selDefaultSyncMode" is="emby-select" class="emby-select-withcolor">
-                                        <option value="0">.strm Pointers (Default)</option>
-                                        <option value="1">Full Download to Local Disk</option>
-                                    </select>
-                                </div>
-                                <div class="inputContainer">
-                                    <label class="inputLabel" for="txtMaxConcurrentDownloads">Max Concurrent Downloads</label>
-                                    <input is="emby-input" type="number" id="txtMaxConcurrentDownloads" value="2" min="1" max="8" />
-                                </div>
-                                <div class="inputContainer">
-                                    <label class="inputLabel" for="txtBandwidthLimitKbps">Bandwidth Limit (KB/s, 0=Unl.)</label>
-                                    <input is="emby-input" type="number" id="txtBandwidthLimitKbps" value="0" min="0" />
-                                </div>
+                    <!-- TAB 2: SYNC & STEALTH -->
+                    <div class="mf-panel" id="panel-sync">
+                        <div class="mf-card">
+                            <strong style="font-size:14px;">Library Federation &amp; Deduplication</strong>
+                            <div class="mf-grid-3" style="margin-top:10px;">
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableLibraryFederation" /><span>Enable Library Federation</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableMoviesFederation" /><span>Federate Movies</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableSeriesFederation" /><span>Federate Series</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkSmartCrossSourceDedup" /><span>Priority Cross-Source Dedup</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableIncrementalSync" /><span>Incremental Sync</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkAttachToExistingLibraries" /><span>Attach to Existing Libraries</span></label>
                             </div>
-                            <label class="emby-checkbox-label" style="margin-bottom:10px;">
-                                <input type="checkbox" is="emby-checkbox" id="chkAutoRemoveStrm" checked />
-                                <span>Auto-remove .strm pointer after Full Download completes</span>
-                            </label>
-                            <div style="margin-top:8px;margin-bottom:12px;">
-                                <div style="font-weight:bold;margin-bottom:6px;">Configured Remote Server Profiles (Emby, Jellyfin &amp; Silo)</div>
-                                <div id="embyServersList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;"></div>
-                                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                                    <input is="emby-input" type="text" id="txtNewSrvName" placeholder="Name (e.g. Silo / Blessed Media)" style="width:150px;" />
-                                    <select is="emby-select" id="selNewSrvType" style="width:110px;">
-                                        <option value="0">Auto</option>
-                                        <option value="1">Emby</option>
-                                        <option value="2">Jellyfin</option>
-                                        <option value="3">Silo</option>
-                                    </select>
-                                    <select is="emby-select" id="selNewSrvLibMode" style="width:150px;">
-                                        <option value="1">Dedicated Libraries</option>
-                                        <option value="0">Shared Emby Libs</option>
-                                    </select>
-                                    <input is="emby-input" type="url" id="txtNewSrvUrl" placeholder="https://remote-server.example.com" style="width:220px;" />
-                                    <input is="emby-input" type="text" id="txtNewSrvUser" placeholder="Username" style="width:115px;" />
-                                    <input is="emby-input" type="password" id="txtNewSrvPass" placeholder="Password" style="width:115px;" />
-                                    <input is="emby-input" type="text" id="txtNewSrvBadge" placeholder="Badge (optional)" style="width:110px;" />
-                                    <input is="emby-input" type="number" id="txtNewSrvMinYear" value="0" min="0" placeholder="Min Year (0=All)" style="width:115px;" />
-                                    <input is="emby-input" type="text" id="txtNewSrvExcludedLibs" placeholder="Exclude Libs (comma-sep)" style="width:170px;" />
-                                    <input is="emby-input" type="number" id="txtNewSrvPrio" value="20" placeholder="Prio" style="width:65px;" />
-                                    <button is="emby-button" type="button" id="btnAddServerProfile" class="raised" style="background:#2563eb;color:#fff;"><span>➕ Add Server</span></button>
-                                    <button is="emby-button" type="button" id="btnQuickConnectSrv" class="raised" style="background:#0f766e;color:#fff;"><span>🔑 Quick Connect</span></button>
-                                </div>
-                                <div id="quickConnectStatus" style="font-size:12px;color:#38bdf8;margin-top:6px;"></div>
-                            </div>
-                            <div style="border-top:1px solid #333;padding-top:10px;">
-                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                                    <span style="font-weight:bold;">📥 Transfer Queue</span>
-                                    <div style="display:flex;gap:8px;">
-                                        <button is="emby-button" type="button" id="btnRefreshTransfers" class="raised" style="background:#27272a;color:#fff;"><span>🔄 Refresh</span></button>
-                                        <button is="emby-button" type="button" id="btnClearTransfers" class="raised" style="background:#27272a;color:#fff;"><span>🧹 Clear Done</span></button>
-                                    </div>
-                                </div>
-                                <div id="embyTransferQueueList" style="font-size:13px;color:#ccc;">No transfers queued.</div>
+                            <div class="mf-grid-3" style="margin-top:12px;">
+                                <div class="inputContainer"><label class="inputLabel" for="txtStrmLibraryPath">Federated Storage Root</label><input is="emby-input" type="text" id="txtStrmLibraryPath" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtTargetMoviesLibrary">Primary Movies Library</label><input is="emby-input" type="text" id="txtTargetMoviesLibrary" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtTargetSeriesLibrary">Primary Series Library</label><input is="emby-input" type="text" id="txtTargetSeriesLibrary" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtSyncIntervalHours">Sync Interval (Hours)</label><input is="emby-input" type="number" id="txtSyncIntervalHours" min="1" max="168" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtApiRequestDelayMs">Default Request Delay (ms, jittered)</label><input is="emby-input" type="number" id="txtApiRequestDelayMs" min="0" max="10000" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtUserAgent">Client User-Agent</label><input is="emby-input" type="text" id="txtUserAgent" /></div>
                             </div>
                         </div>
-                    </details>
-
-                    <details style="margin-bottom:14px;background:rgba(255,255,255,0.03);border:1px solid #333;border-radius:8px;padding:10px 14px;">
-                        <summary style="cursor:pointer;font-weight:bold;font-size:15px;">🧩 StreamHub Parity: Arr Bridge, Media Segments &amp; Rclone Migration</summary>
-                        <div style="margin-top:14px;">
-                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                                <label class="emby-checkbox-label">
-                                    <input type="checkbox" is="emby-checkbox" id="chkEnableMediaSegments" />
-                                    <span>Enable Intro/Outro Media Segments &amp; Chapters</span>
-                                </label>
-                                <label class="emby-checkbox-label">
-                                    <input type="checkbox" is="emby-checkbox" id="chkEnableArrIndexer" />
-                                    <span>Enable Newznab &amp; SABnzbd Arr Bridge</span>
-                                </label>
+                        <div class="mf-card">
+                            <strong style="font-size:14px;">Playback, Artwork &amp; Watch History</strong>
+                            <div class="mf-grid-2" style="margin-top:10px;">
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkUseDirectEmbyStreamUrls" /><span>Direct Stream URLs in .strm</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkFetchArtworkFromEmby" /><span>Fetch Remote Artwork</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnablePlayheadSync" /><span>Sync Watch Progress</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableFavoriteSync" /><span>Sync Favorites</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnablePublicFallback" /><span>Public Fallback for Unlinked Users</span></label>
                             </div>
-                            <div class="inputContainer" style="margin-top:8px;">
-                                <label class="inputLabel" for="txtArrApiKey">Arr Bridge API Key (Newznab / SABnzbd)</label>
-                                <input is="emby-input" type="text" id="txtArrApiKey" placeholder="Auto-generated on first request" />
-                            </div>
-                            <div style="display:flex;gap:8px;align-items:center;margin-top:10px;">
-                                <input is="emby-input" type="text" id="txtMigSourceRoot" value="/data/cloud_pool" placeholder="/data/cloud_pool" style="flex:1;" />
-                                <button is="emby-button" type="button" id="btnRunMigrationDryRun" class="raised" style="background:#27272a;color:#fff;"><span>🔍 Dry-Run Migration</span></button>
-                            </div>
-                            <div id="embyMigrationResult" style="font-size:12px;color:#aaa;margin-top:6px;"></div>
                         </div>
-                    </details>
+                    </div>
 
-                    <div>
-                        <button is="emby-button" type="submit" class="raised button-submit block emby-button" style="background:#52B54B;color:#fff;margin-top:12px;padding:12px;">
-                            <span>💾 Save Configuration</span>
-                        </button>
+                    <!-- TAB 3: SEERR & ARR BRIDGE -->
+                    <div class="mf-panel" id="panel-seerr">
+                        <div class="mf-card">
+                            <strong style="font-size:14px;">Seerr Library Sync &amp; Request Guard</strong>
+                            <div class="mf-grid-2" style="margin-top:10px;">
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableSeerrRequestGuard" /><span>Enable Seerr Library Sync &amp; Guard</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableArrIndexer" /><span>Enable Newznab &amp; SABnzbd Arr Bridge</span></label>
+                                <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="chkEnableMediaSegments" /><span>Enable Intro/Outro Segments</span></label>
+                            </div>
+                            <div class="mf-grid-2" style="margin-top:12px;">
+                                <div class="inputContainer"><label class="inputLabel" for="txtSeerrUrl">Seerr URL</label><input is="emby-input" type="text" id="txtSeerrUrl" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtSeerrApiKey">Seerr API Key</label><input is="emby-input" type="password" id="txtSeerrApiKey" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtSonarrUrl">Sonarr URL</label><input is="emby-input" type="text" id="txtSonarrUrl" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtSonarrApiKey">Sonarr API Key</label><input is="emby-input" type="password" id="txtSonarrApiKey" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtRadarrUrl">Radarr URL</label><input is="emby-input" type="text" id="txtRadarrUrl" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtRadarrApiKey">Radarr API Key</label><input is="emby-input" type="password" id="txtRadarrApiKey" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtArrApiKey">Arr Bridge API Key</label><input is="emby-input" type="text" id="txtArrApiKey" /></div>
+                            </div>
+                            <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
+                                <button type="button" id="btnTestSeerr" class="mf-btn-sm" style="background:#27272a;color:#fff;">Test Seerr</button>
+                                <span id="embySeerrTestResult" style="font-size:12px;color:#a1a1aa;"></span>
+                            </div>
+                            <div style="margin-top:8px;font-size:12px;color:#a1a1aa;">Seerr Webhook URL: <code id="lblSeerrWebhookUrl"></code></div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 4: USER MAPPING -->
+                    <div class="mf-panel" id="panel-users">
+                        <div class="mf-card">
+                            <div class="selectContainer">
+                                <label class="selectLabel" for="selectPrimaryJellyfinUser">Primary Jellyfin User</label>
+                                <select is="emby-select" id="selectPrimaryJellyfinUser"></select>
+                            </div>
+                            <div id="userMappingsContainer" style="margin-top:12px;"></div>
+                            <div class="mf-grid-3" style="margin-top:12px;">
+                                <div class="selectContainer"><label class="selectLabel" for="selectMapJellyfinUser">Jellyfin User</label><select is="emby-select" id="selectMapJellyfinUser"></select></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtMapEmbyUsername">Remote Username</label><input is="emby-input" type="text" id="txtMapEmbyUsername" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtMapEmbyPassword">Remote Password</label><input is="emby-input" type="password" id="txtMapEmbyPassword" /></div>
+                            </div>
+                            <button type="button" id="btnAddUserMapping" class="mf-btn-sm" style="background:#2563eb;color:#fff;margin-top:8px;">+ Add User Mapping</button>
+                        </div>
+                    </div>
+
+                    <!-- TAB 5: TRANSFERS & TOOLS -->
+                    <div class="mf-panel" id="panel-tools">
+                        <div class="mf-card">
+                            <strong style="font-size:14px;">Transfer &amp; Download Settings</strong>
+                            <div class="mf-grid-3" style="margin-top:10px;">
+                                <div class="selectContainer"><label class="selectLabel" for="selDefaultSyncMode">Default Sync Mode</label><select is="emby-select" id="selDefaultSyncMode"><option value="0">Strm</option><option value="1">FullDownload</option></select></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtMaxConcurrentDownloads">Max Concurrent Downloads</label><input is="emby-input" type="number" id="txtMaxConcurrentDownloads" min="1" max="10" /></div>
+                                <div class="inputContainer"><label class="inputLabel" for="txtBandwidthLimitKbps">Bandwidth Limit (KB/s, 0=Unl)</label><input is="emby-input" type="number" id="txtBandwidthLimitKbps" min="0" /></div>
+                            </div>
+                            <label class="emby-checkbox-label" style="margin-top:8px;"><input type="checkbox" is="emby-checkbox" id="chkAutoRemoveStrm" /><span>Auto-remove .strm after download</span></label>
+                            <div id="embyTransferQueueList" style="margin-top:12px;font-size:12px;color:#a1a1aa;">Loading queue...</div>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -287,27 +203,50 @@
         <script type="text/javascript">
             (function () {
                 var pluginId = "b4c8e3a2-9f1d-4a7e-8b2c-6d5e4f3a2b1c";
+                var cachedServerProfiles = [];
 
                 function authFetch(url, options) {
                     options = options || {};
                     var headers = new Headers(options.headers || {});
                     var token = window.ApiClient && window.ApiClient.accessToken && window.ApiClient.accessToken();
                     if (token) {
+                        headers.set("Authorization", 'MediaBrowser Token="' + token + '"');
                         headers.set("X-Emby-Token", token);
                     }
                     options.headers = headers;
                     return fetch(url, options);
                 }
 
+                function setVal(page, sel, val) {
+                    var el = page.querySelector(sel);
+                    if (el) el.value = val !== undefined && val !== null ? val : "";
+                }
+
+                function setChk(page, sel, val) {
+                    var el = page.querySelector(sel);
+                    if (el) el.checked = !!val;
+                }
+
+                function getVal(page, sel, def) {
+                    var el = page.querySelector(sel);
+                    return el ? el.value : (def || "");
+                }
+
+                function getChk(page, sel) {
+                    var el = page.querySelector(sel);
+                    return el ? !!el.checked : false;
+                }
+
                 function createBadge(ok, label) {
                     var span = document.createElement("span");
                     span.style.cssText = "padding:4px 10px;border-radius:999px;font-size:12px;font-weight:bold;border:1px solid " + (ok ? "#2e7d32;background:rgba(82,181,75,0.12);color:#52B54B;" : "#b71c1c;background:rgba(255,77,77,0.12);color:#ff6b6b;");
-                    span.textContent = (ok ? "✅ " : "⚠️ ") + label;
+                    span.textContent = (ok ? "OK: " : "WARN: ") + label;
                     return span;
                 }
 
                 async function loadDiagnostics(page) {
                     var container = page.querySelector("#embyDiagBadges");
+                    if (!container) return;
                     try {
                         var res = await authFetch("/api/embyPlugin/status");
                         if (!res.ok) {
@@ -316,9 +255,9 @@
                         }
                         var s = await res.json();
                         container.replaceChildren(
-                            createBadge(s.connected || s.ok, (s.connected || s.ok) ? "Emby Connected (" + (s.embyUser || "OK") + ")" : "Emby Not Connected"),
-                            createBadge(s.strmPathWritable, s.strmPathWritable ? "Storage OK (" + (s.strmLibraryPath || "/data/emby") + ")" : "Storage Path Error"),
-                            createBadge(true, (s.syncedMovies || 0) + " Movies / " + (s.syncedSeries || 0) + " Series Synced"),
+                            createBadge(s.connected || s.ok, (s.connected || s.ok) ? "Connected (" + (s.embyUser || "OK") + ")" : "Not Connected"),
+                            createBadge(s.strmPathWritable, s.strmPathWritable ? "Storage (" + (s.strmLibraryPath || "/data/emby") + ")" : "Storage Error"),
+                            createBadge(true, (s.syncedMovies || 0) + " Movies / " + (s.syncedSeries || 0) + " Series"),
                             createBadge(true, (s.userMappingsCount || 0) + " User Mapping(s)")
                         );
                     } catch (e) {
@@ -326,209 +265,101 @@
                     }
                 }
 
-                function loadConfig(page) {
-                    Dashboard.showLoadingMsg();
-                    loadDiagnostics(page);
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        page.querySelector("#txtEmbyServerUrl").value = config.EmbyServerUrl || "";
-                        page.querySelector("#txtEmbyUsername").value = config.EmbyUsername || "";
-                        page.querySelector("#txtEmbyPassword").value = config.EmbyPassword || "";
-                        page.querySelector("#txtEmbyApiKey").value = config.EmbyApiKey || "";
-
-                        page.querySelector("#chkEnablePublicFallback").checked = config.EnablePublicFallbackForUnlinkedUsers !== false;
-                        page.querySelector("#chkEnableLibraryFederation").checked = config.EnableLibraryFederation !== false;
-                        page.querySelector("#chkEnableMoviesFederation").checked = config.EnableMoviesFederation !== false;
-                        page.querySelector("#chkEnableSeriesFederation").checked = config.EnableSeriesFederation !== false;
-                        page.querySelector("#chkAttachToExistingLibraries").checked = config.AttachToExistingLibraries !== false;
-                        page.querySelector("#txtTargetMoviesLibrary").value = config.TargetMoviesLibraryName || "Filme";
-                        page.querySelector("#txtTargetSeriesLibrary").value = config.TargetSeriesLibraryName || "Serien";
-                        page.querySelector("#txtStrmLibraryPath").value = config.StrmLibraryPath || "/data/emby";
-                        page.querySelector("#chkUseDirectEmbyStreamUrls").checked = config.UseDirectEmbyStreamUrls !== false;
-
-                        page.querySelector("#txtSyncIntervalHours").value = config.SyncIntervalHours || 24;
-                        page.querySelector("#txtApiRequestDelayMs").value = config.ApiRequestDelayMs !== undefined ? config.ApiRequestDelayMs : 50;
-                        page.querySelector("#chkEnableIncrementalSync").checked = config.EnableIncrementalSync !== false;
-                        var lblSync = page.querySelector("#lblLastSyncStatus");
-                        if (lblSync) {
-                            lblSync.textContent = config.LastSyncUtc ? "Last sync: " + new Date(config.LastSyncUtc).toLocaleString() + " (" + (config.LastSyncItemCount || 0) + " changes)" : "Last sync: Never";
-                        }
-
-                        page.querySelector("#chkEnablePlayheadSync").checked = config.EnablePlayheadSync !== false;
-                        page.querySelector("#chkEnableFavoriteSync").checked = config.EnableFavoriteSync !== false;
-                        page.querySelector("#chkFetchArtworkFromEmby").checked = config.FetchArtworkFromEmby !== false;
-
-                        page.querySelector("#chkEnableSeerrRequestGuard").checked = config.EnableSeerrRequestGuard !== false;
-                        page.querySelector("#txtSeerrUrl").value = config.SeerrUrl || "http://jellyseerr:5055";
-                        page.querySelector("#txtSeerrApiKey").value = config.SeerrApiKey || "";
-                        page.querySelector("#txtSonarrUrl").value = config.SonarrUrl || "http://sonarr:8989";
-                        page.querySelector("#txtSonarrApiKey").value = config.SonarrApiKey || "";
-                        page.querySelector("#txtRadarrUrl").value = config.RadarrUrl || "http://radarr:7878";
-                        page.querySelector("#txtRadarrApiKey").value = config.RadarrApiKey || "";
-                        page.querySelector("#chkEnableMediaSegments").checked = config.EnableMediaSegments !== false;
-                        page.querySelector("#chkEnableArrIndexer").checked = config.EnableArrIndexer === true;
-                        page.querySelector("#txtArrApiKey").value = config.ArrApiKey || "";
-
-                        var lblWebhook = page.querySelector("#lblSeerrWebhookUrl");
-                        if (lblWebhook) lblWebhook.textContent = window.location.origin + "/api/embyPlugin/webhook/seerr";
-
-                        populateJellyfinUsers(page, config);
-                        Dashboard.hideLoadingMsg();
-                    }).catch(function (err) {
-                        Dashboard.hideLoadingMsg();
-                        console.error("Failed to load Emby plugin config", err);
-                    });
-                }
-
-                function populateJellyfinUsers(page, config) {
-                    ApiClient.getUsers().then(function (users) {
-                        var selectPrimary = page.querySelector("#selectPrimaryJellyfinUser");
-                        var selectMap = page.querySelector("#selectMapJellyfinUser");
-                        var defaultOpt = document.createElement("option");
-                        defaultOpt.value = "";
-                        defaultOpt.textContent = "-- None / System Default --";
-                        selectPrimary.replaceChildren(defaultOpt);
-                        selectMap.replaceChildren();
-
-                        users.forEach(function (u) {
-                            var opt1 = document.createElement("option");
-                            opt1.value = u.Name;
-                            opt1.textContent = u.Name + " (" + u.Id.substring(0, 8) + ")";
-                            if (config.PrimaryJellyfinUser === u.Name || config.PrimaryJellyfinUserId === u.Id) {
-                                opt1.selected = true;
-                            }
-                            selectPrimary.appendChild(opt1);
-
-                            var opt2 = document.createElement("option");
-                            opt2.value = u.Name;
-                            opt2.setAttribute("data-uid", u.Id);
-                            opt2.textContent = u.Name;
-                            selectMap.appendChild(opt2);
-                        });
-
-                        if (users.length > 0 && !page.querySelector("#txtMapEmbyUsername").value) {
-                            page.querySelector("#txtMapEmbyUsername").value = users[0].Name;
-                        }
-
-                        renderLinkedUsersTable(page, config.UserAccounts || []);
-                    }).catch(function (err) {
-                        console.warn("Could not fetch Jellyfin users", err);
-                    });
-                }
-
-                function renderLinkedUsersTable(page, linkedList) {
-                    var container = page.querySelector("#linkedUsersTable");
-                    if (!linkedList || linkedList.length === 0) {
-                        var emptyP = document.createElement("p");
-                        emptyP.style.cssText = "color:#888;font-style:italic;margin:0;";
-                        emptyP.textContent = "No user-specific account mappings yet. All users use the primary Emby server connection.";
-                        container.replaceChildren(emptyP);
-                        return;
-                    }
-
-                    var rows = linkedList.map(function (entry) {
-                        var row = document.createElement("div");
-                        row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #2a2a2a;gap:8px;flex-wrap:wrap;";
-                        var info = document.createElement("div");
-                        var strong = document.createElement("strong");
-                        strong.textContent = entry.JellyfinUser || "—";
-                        var detail = document.createElement("span");
-                        detail.style.color = entry.AccessToken ? "#52B54B" : "#ff6b6b";
-                        detail.textContent = " → " + (entry.EmbyUsername || "—") + " (" + (entry.AccessToken ? "Connected" : "Needs Auth") + ")";
-                        info.appendChild(strong);
-                        info.appendChild(detail);
-                        row.appendChild(info);
-
-                        var unlinkBtn = document.createElement("button");
-                        unlinkBtn.type = "button";
-                        unlinkBtn.textContent = "Unlink";
-                        unlinkBtn.style.cssText = "background:#3f3f46;color:#fff;border:1px solid #555;padding:4px 10px;border-radius:4px;font-size:12px;cursor:pointer;";
-                        unlinkBtn.addEventListener("click", async function () {
-                            unlinkBtn.disabled = true;
-                            await authFetch("/api/embyPlugin/users/" + encodeURIComponent(entry.JellyfinUser), { method: "DELETE" });
-                            loadConfig(page);
-                        });
-                        row.appendChild(unlinkBtn);
-                        return row;
-                    });
-                    container.replaceChildren.apply(container, rows);
-                }
-
-                function saveConfig(page) {
-                    Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        config.EmbyServerUrl = page.querySelector("#txtEmbyServerUrl").value.trim();
-                        config.EmbyUsername = page.querySelector("#txtEmbyUsername").value.trim();
-                        config.EmbyPassword = page.querySelector("#txtEmbyPassword").value;
-                        config.EmbyApiKey = page.querySelector("#txtEmbyApiKey").value.trim();
-                        config.EnablePublicFallbackForUnlinkedUsers = page.querySelector("#chkEnablePublicFallback").checked;
-                        config.PrimaryJellyfinUser = page.querySelector("#selectPrimaryJellyfinUser").value;
-                        config.EnableLibraryFederation = page.querySelector("#chkEnableLibraryFederation").checked;
-                        config.EnableMoviesFederation = page.querySelector("#chkEnableMoviesFederation").checked;
-                        config.EnableSeriesFederation = page.querySelector("#chkEnableSeriesFederation").checked;
-                        config.AttachToExistingLibraries = page.querySelector("#chkAttachToExistingLibraries").checked;
-                        config.TargetMoviesLibraryName = page.querySelector("#txtTargetMoviesLibrary").value.trim() || "Filme";
-                        config.TargetSeriesLibraryName = page.querySelector("#txtTargetSeriesLibrary").value.trim() || "Serien";
-                        config.StrmLibraryPath = page.querySelector("#txtStrmLibraryPath").value.trim() || "/data/emby";
-                        config.UseDirectEmbyStreamUrls = page.querySelector("#chkUseDirectEmbyStreamUrls").checked;
-                        config.EnablePlayheadSync = page.querySelector("#chkEnablePlayheadSync").checked;
-                        config.EnableFavoriteSync = page.querySelector("#chkEnableFavoriteSync").checked;
-                        config.FetchArtworkFromEmby = page.querySelector("#chkFetchArtworkFromEmby").checked;
-                        config.EnableSeerrRequestGuard = page.querySelector("#chkEnableSeerrRequestGuard").checked;
-                        config.SeerrUrl = page.querySelector("#txtSeerrUrl").value.trim();
-                        config.SeerrApiKey = page.querySelector("#txtSeerrApiKey").value.trim();
-                        config.SonarrUrl = page.querySelector("#txtSonarrUrl").value.trim();
-                        config.SonarrApiKey = page.querySelector("#txtSonarrApiKey").value.trim();
-                        config.RadarrUrl = page.querySelector("#txtRadarrUrl").value.trim();
-                        config.RadarrApiKey = page.querySelector("#txtRadarrApiKey").value.trim();
-                        config.SyncIntervalHours = parseInt(page.querySelector("#txtSyncIntervalHours").value, 10) || 24;
-                        config.ApiRequestDelayMs = parseInt(page.querySelector("#txtApiRequestDelayMs").value, 10) || 50;
-                        config.EnableIncrementalSync = page.querySelector("#chkEnableIncrementalSync").checked;
-                        config.EnableMediaSegments = page.querySelector("#chkEnableMediaSegments").checked;
-                        config.EnableArrIndexer = page.querySelector("#chkEnableArrIndexer").checked;
-                        config.ArrApiKey = page.querySelector("#txtArrApiKey").value.trim();
-
-                        ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
-                            Dashboard.processPluginConfigurationUpdateResult(result);
-                            loadDiagnostics(page);
-                        }).catch(function (err) {
-                            Dashboard.hideLoadingMsg();
-                            Dashboard.alert("Error saving Emby plugin configuration: " + err);
-                        });
-                    });
-                }
-
-                var pageElem = document.querySelector("#EmbyConfigPage");
-                pageElem.addEventListener("pageshow", function () {
-                    loadConfig(this);
-                    loadMultiServersAndTransfers(this);
-                });
-
-                var cachedServerProfiles = [];
-
                 function renderServerProfiles(page) {
                     var list = page.querySelector("#embyServersList");
+                    if (!list) return;
                     list.replaceChildren();
+                    if (!cachedServerProfiles.length) {
+                        list.textContent = "No remote server profiles configured.";
+                        return;
+                    }
                     cachedServerProfiles.forEach(function (srv, idx) {
-                        var row = document.createElement("div");
-                        row.style.cssText = "display:flex;gap:8px;align-items:center;background:#18181b;padding:8px 10px;border-radius:6px;border:1px solid #333;";
-                        var info = document.createElement("span");
-                        info.style.flex = "1";
-                        var statusDot = srv.isOnline === false ? "🔴 Offline" : "🟢 Online";
-                        var srvTypeLabel = srv.effectiveServerType || srv.serverType || "Auto";
-                        var libModeLabel = srv.libraryMode === "Dedicated" ? "Dedicated Libs" : "Shared Libs";
-                        var exLibs = (srv.excludedLibraries && srv.excludedLibraries.length) ? " | Excl: " + srv.excludedLibraries.join(", ") : "";
-                        info.textContent = statusDot + " • #" + srv.priority + " • " + srv.name + " [" + srvTypeLabel + " | " + libModeLabel + exLibs + "] (" + srv.serverUrl + ")";
-                        var rm = document.createElement("button");
-                        rm.type = "button";
-                        rm.textContent = "🗑️";
-                        rm.style.cssText = "background:#7f1d1d;color:#fff;border:none;border-radius:4px;padding:4px 8px;cursor:pointer;";
-                        rm.onclick = function () {
+                        var card = document.createElement("div");
+                        card.className = "mf-srv-card";
+
+                        var top = document.createElement("div");
+                        top.className = "mf-srv-top";
+                        var title = document.createElement("strong");
+                        title.style.fontSize = "13px";
+                        var icon = srv.enabled === false ? "[DISABLED] " : (srv.isOnline === false ? "[OFFLINE] " : "[ONLINE] ");
+                        title.textContent = icon + "#" + srv.priority + " " + srv.name + " (" + (srv.serverUrl || "-") + ")";
+
+                        var btns = document.createElement("div");
+                        btns.style.display = "flex";
+                        btns.style.gap = "6px";
+                        var editBtn = document.createElement("button");
+                        editBtn.type = "button";
+                        editBtn.className = "mf-btn-sm";
+                        editBtn.style.cssText = "background:#2563eb;color:#fff;";
+                        editBtn.textContent = "Edit";
+                        editBtn.onclick = function () { openServerEditor(page, idx); };
+
+                        var delBtn = document.createElement("button");
+                        delBtn.type = "button";
+                        delBtn.className = "mf-btn-sm";
+                        delBtn.style.cssText = "background:#7f1d1d;color:#fff;";
+                        delBtn.textContent = "Delete";
+                        delBtn.onclick = function () {
                             cachedServerProfiles.splice(idx, 1);
                             saveMultiServers(page);
                         };
-                        row.append(info, rm);
-                        list.appendChild(row);
+                        btns.append(editBtn, delBtn);
+                        top.append(title, btns);
+
+                        var meta = document.createElement("div");
+                        meta.className = "mf-srv-meta";
+                        var yearText = srv.minReleaseYear > 0 ? ("Year > " + srv.minReleaseYear) : "All Years";
+                        var syncText = srv.lastSyncUtc ? ("Last Sync: " + new Date(srv.lastSyncUtc).toLocaleString() + " (" + (srv.lastSyncItemCount || 0) + " items)") : "Never Synced";
+                        var pills = [
+                            "Type: " + (srv.effectiveServerType || srv.serverType || "Auto"),
+                            "Mode: " + (srv.libraryMode || "Shared"),
+                            yearText,
+                            "Delay: " + (srv.apiRequestDelayMs || 0) + "ms",
+                            "Libs: " + (srv.moviesLibraryName || "-") + " / " + (srv.seriesLibraryName || "-"),
+                            syncText
+                        ];
+                        pills.forEach(function (txt) {
+                            var p = document.createElement("span");
+                            p.className = "mf-pill";
+                            p.textContent = txt;
+                            meta.appendChild(p);
+                        });
+                        card.append(top, meta);
+                        if (srv.lastError) {
+                            var errDiv = document.createElement("div");
+                            errDiv.style.cssText = "font-size:11px;color:#f87171;";
+                            errDiv.textContent = "Last Error: " + srv.lastError;
+                            card.appendChild(errDiv);
+                        }
+                        list.appendChild(card);
                     });
+                }
+
+                function openServerEditor(page, idx) {
+                    var box = page.querySelector("#serverEditorBox");
+                    if (!box) return;
+                    box.style.display = "block";
+                    setVal(page, "#srvEditIdx", String(idx));
+                    var srv = idx >= 0 && cachedServerProfiles[idx] ? cachedServerProfiles[idx] : {
+                        name: "", serverUrl: "", serverType: "Auto", priority: 20, minReleaseYear: 2009,
+                        apiRequestDelayMs: 350, libraryMode: "Dedicated", moviesLibraryName: "", seriesLibraryName: "",
+                        username: "", apiKey: "", enabled: true, includeUnknownYear: true
+                    };
+                    page.querySelector("#srvEditorTitle").textContent = idx >= 0 ? ("Edit: " + srv.name) : "Add New Server";
+                    setVal(page, "#srvName", srv.name || "");
+                    setVal(page, "#srvUrl", srv.serverUrl || "");
+                    setVal(page, "#srvType", srv.serverType || "Auto");
+                    setVal(page, "#srvPriority", srv.priority || 20);
+                    setVal(page, "#srvMinYear", srv.minReleaseYear !== undefined ? srv.minReleaseYear : 2009);
+                    setVal(page, "#srvDelayMs", srv.apiRequestDelayMs !== undefined ? srv.apiRequestDelayMs : 350);
+                    setVal(page, "#srvLibMode", srv.libraryMode || "Dedicated");
+                    setVal(page, "#srvMoviesLib", srv.moviesLibraryName || "");
+                    setVal(page, "#srvSeriesLib", srv.seriesLibraryName || "");
+                    setVal(page, "#srvUsername", srv.username || "");
+                    setVal(page, "#srvPassword", "");
+                    setVal(page, "#srvApiKey", srv.apiKey || "");
+                    setChk(page, "#srvEnabled", srv.enabled !== false);
+                    setChk(page, "#srvIncludeUnknownYear", srv.includeUnknownYear !== false);
                 }
 
                 function saveMultiServers(page) {
@@ -536,275 +367,292 @@
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
-                            defaultSyncMode: parseInt(page.querySelector("#selDefaultSyncMode").value, 10) || 0,
-                            maxConcurrentDownloads: parseInt(page.querySelector("#txtMaxConcurrentDownloads").value, 10) || 2,
-                            downloadBandwidthLimitKbps: parseInt(page.querySelector("#txtBandwidthLimitKbps").value, 10) || 0,
-                            autoRemoveStrmOnDownload: page.querySelector("#chkAutoRemoveStrm").checked,
+                            defaultSyncMode: parseInt(getVal(page, "#selDefaultSyncMode", "0"), 10) || 0,
+                            maxConcurrentDownloads: parseInt(getVal(page, "#txtMaxConcurrentDownloads", "2"), 10) || 2,
+                            downloadBandwidthLimitKbps: parseInt(getVal(page, "#txtBandwidthLimitKbps", "0"), 10) || 0,
+                            autoRemoveStrmOnDownload: getChk(page, "#chkAutoRemoveStrm"),
                             servers: cachedServerProfiles
                         })
-                    }).then(function () { return loadMultiServersAndTransfers(page); });
+                    }).then(function () {
+                        var box = page.querySelector("#serverEditorBox");
+                        if (box) box.style.display = "none";
+                        return loadMultiServersAndTransfers(page);
+                    });
                 }
 
                 function loadMultiServersAndTransfers(page) {
                     authFetch("/api/embyPlugin/servers").then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
                         if (!data) return;
-                        page.querySelector("#selDefaultSyncMode").value = data.defaultSyncMode === "FullDownload" ? "1" : "0";
-                        page.querySelector("#txtMaxConcurrentDownloads").value = data.maxConcurrentDownloads || 2;
-                        page.querySelector("#txtBandwidthLimitKbps").value = data.downloadBandwidthLimitKbps || 0;
-                        page.querySelector("#chkAutoRemoveStrm").checked = data.autoRemoveStrmOnDownload !== false;
+                        setVal(page, "#selDefaultSyncMode", data.defaultSyncMode === "FullDownload" ? "1" : "0");
+                        setVal(page, "#txtMaxConcurrentDownloads", data.maxConcurrentDownloads || 2);
+                        setVal(page, "#txtBandwidthLimitKbps", data.downloadBandwidthLimitKbps || 0);
+                        setChk(page, "#chkAutoRemoveStrm", data.autoRemoveStrmOnDownload !== false);
                         cachedServerProfiles = data.servers || [];
                         renderServerProfiles(page);
-                    });
+                    }).catch(function () {});
+
                     authFetch("/api/embyPlugin/transfers").then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
                         var el = page.querySelector("#embyTransferQueueList");
+                        if (!el) return;
                         var jobs = (data && data.jobs) ? data.jobs : [];
-                        if (jobs.length === 0) {
-                            el.textContent = "No transfers queued.";
-                            return;
+                        el.textContent = jobs.length === 0 ? "No transfers queued." : (jobs.length + " transfer(s) in queue.");
+                    }).catch(function () {});
+                }
+
+                function loadConfig(page) {
+                    Dashboard.showLoadingMsg();
+                    loadDiagnostics(page);
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        try {
+                            setVal(page, "#txtEmbyServerUrl", config.EmbyServerUrl || "");
+                            setVal(page, "#txtEmbyUsername", config.EmbyUsername || "");
+                            setVal(page, "#txtEmbyPassword", config.EmbyPassword || "");
+                            setVal(page, "#txtEmbyApiKey", config.EmbyApiKey || "");
+                            setChk(page, "#chkEnablePublicFallback", config.EnablePublicFallbackForUnlinkedUsers !== false);
+                            setChk(page, "#chkEnableLibraryFederation", config.EnableLibraryFederation !== false);
+                            setChk(page, "#chkEnableMoviesFederation", config.EnableMoviesFederation !== false);
+                            setChk(page, "#chkEnableSeriesFederation", config.EnableSeriesFederation !== false);
+                            setChk(page, "#chkSmartCrossSourceDedup", config.EnableSmartCrossSourceDedup !== false);
+                            setChk(page, "#chkAttachToExistingLibraries", config.AttachToExistingLibraries === true);
+                            setVal(page, "#txtTargetMoviesLibrary", config.TargetMoviesLibraryName || "Filme (Emby)");
+                            setVal(page, "#txtTargetSeriesLibrary", config.TargetSeriesLibraryName || "Serien (Emby)");
+                            setVal(page, "#txtStrmLibraryPath", config.StrmLibraryPath || "/data/emby");
+                            setChk(page, "#chkUseDirectEmbyStreamUrls", config.UseDirectEmbyStreamUrls !== false);
+                            setVal(page, "#txtSyncIntervalHours", config.SyncIntervalHours || 24);
+                            setVal(page, "#txtApiRequestDelayMs", config.ApiRequestDelayMs !== undefined ? config.ApiRequestDelayMs : 350);
+                            setVal(page, "#txtUserAgent", config.UserAgent || "");
+                            setChk(page, "#chkEnableIncrementalSync", config.EnableIncrementalSync !== false);
+                            var lblSync = page.querySelector("#lblLastSyncStatus");
+                            if (lblSync) {
+                                lblSync.textContent = config.LastSyncUtc ? ("Last sync: " + new Date(config.LastSyncUtc).toLocaleString() + " (" + (config.LastSyncItemCount || 0) + " changes)") : "Last sync: Never";
+                            }
+                            setChk(page, "#chkEnablePlayheadSync", config.EnablePlayheadSync === true);
+                            setChk(page, "#chkEnableFavoriteSync", config.EnableFavoriteSync === true);
+                            setChk(page, "#chkFetchArtworkFromEmby", config.FetchArtworkFromEmby !== false);
+                            setChk(page, "#chkEnableSeerrRequestGuard", config.EnableSeerrRequestGuard !== false);
+                            setVal(page, "#txtSeerrUrl", config.SeerrUrl || "http://jellyseerr:5055");
+                            setVal(page, "#txtSeerrApiKey", config.SeerrApiKey || "");
+                            setVal(page, "#txtSonarrUrl", config.SonarrUrl || "http://sonarr:8989");
+                            setVal(page, "#txtSonarrApiKey", config.SonarrApiKey || "");
+                            setVal(page, "#txtRadarrUrl", config.RadarrUrl || "http://radarr:7878");
+                            setVal(page, "#txtRadarrApiKey", config.RadarrApiKey || "");
+                            setChk(page, "#chkEnableMediaSegments", config.EnableMediaSegments !== false);
+                            setChk(page, "#chkEnableArrIndexer", config.EnableArrIndexer === true);
+                            setVal(page, "#txtArrApiKey", config.ArrApiKey || "");
+                            var lblWebhook = page.querySelector("#lblSeerrWebhookUrl");
+                            if (lblWebhook) lblWebhook.textContent = window.location.origin + "/api/embyPlugin/webhook/seerr";
+                            populateJellyfinUsers(page, config);
+                        } finally {
+                            Dashboard.hideLoadingMsg();
                         }
-                        el.replaceChildren();
-                        jobs.forEach(function (j) {
-                            var pct = j.totalBytes > 0 ? Math.round((j.downloadedBytes / j.totalBytes) * 100) : 0;
-                            var row = document.createElement("div");
-                            row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid #27272a;";
-                            var lbl = document.createElement("span");
-                            lbl.textContent = j.title + " [" + j.serverName + "] — " + j.status + " (" + pct + "%)";
-                            var act = document.createElement("button");
-                            act.type = "button";
-                            act.textContent = j.status === "Failed" || j.status === "Cancelled" ? "Retry" : "Cancel";
-                            act.style.cssText = "background:#27272a;color:#fff;border:1px solid #444;border-radius:4px;padding:3px 8px;cursor:pointer;";
-                            act.onclick = function () {
-                                var ep = (j.status === "Failed" || j.status === "Cancelled") ? "retry" : "cancel";
-                                authFetch("/api/embyPlugin/transfers/" + j.jobId + "/" + ep, { method: "POST" })
-                                    .then(function () { loadMultiServersAndTransfers(page); });
-                            };
-                            row.append(lbl, act);
-                            el.appendChild(row);
-                        });
+                    }).catch(function (err) {
+                        Dashboard.hideLoadingMsg();
+                        console.error("Failed to load Media Federation config", err);
                     });
                 }
 
-                pageElem.querySelector("#btnAddServerProfile").addEventListener("click", function () {
-                    var url = pageElem.querySelector("#txtNewSrvUrl").value.trim();
-                    if (!url) return;
-                    var exRaw = (pageElem.querySelector("#txtNewSrvExcludedLibs").value || "").trim();
-                    var excludedLibraries = exRaw ? exRaw.split(",").map(function (x) { return x.trim(); }).filter(Boolean) : [];
-                    cachedServerProfiles.push({
-                        name: pageElem.querySelector("#txtNewSrvName").value.trim() || url,
-                        serverType: parseInt(pageElem.querySelector("#selNewSrvType").value, 10) || 0,
-                        libraryMode: parseInt(pageElem.querySelector("#selNewSrvLibMode").value, 10),
-                        badgeName: pageElem.querySelector("#txtNewSrvBadge").value.trim(),
-                        minReleaseYear: parseInt(pageElem.querySelector("#txtNewSrvMinYear").value, 10) || 0,
-                        includeUnknownYear: true,
-                        excludedLibraries: excludedLibraries,
-                        serverUrl: url,
-                        username: pageElem.querySelector("#txtNewSrvUser").value.trim(),
-                        password: pageElem.querySelector("#txtNewSrvPass").value,
-                        priority: parseInt(pageElem.querySelector("#txtNewSrvPrio").value, 10) || 20,
-                        enabled: true,
-                        enableLibraryFederation: true
+                function populateJellyfinUsers(page, config) {
+                    ApiClient.getUsers().then(function (users) {
+                        var selectPrimary = page.querySelector("#selectPrimaryJellyfinUser");
+                        var selectMap = page.querySelector("#selectMapJellyfinUser");
+                        if (!selectPrimary || !selectMap) return;
+                        var defaultOpt = document.createElement("option");
+                        defaultOpt.value = "";
+                        defaultOpt.textContent = "-- None / System Default --";
+                        selectPrimary.replaceChildren(defaultOpt);
+                        selectMap.replaceChildren();
+                        users.forEach(function (u) {
+                            var opt1 = document.createElement("option");
+                            opt1.value = u.Id;
+                            opt1.textContent = u.Name;
+                            selectPrimary.appendChild(opt1);
+                            var opt2 = document.createElement("option");
+                            opt2.value = u.Id;
+                            opt2.textContent = u.Name;
+                            selectMap.appendChild(opt2);
+                        });
+                        selectPrimary.value = config.PrimaryJellyfinUserId || "";
+                        renderUserMappings(page, config.UserAccounts || []);
+                    }).catch(function () {});
+                }
+
+                function renderUserMappings(page, accounts) {
+                    var container = page.querySelector("#userMappingsContainer");
+                    if (!container) return;
+                    container.replaceChildren();
+                    if (!accounts.length) {
+                        container.textContent = "No user mappings configured.";
+                        return;
+                    }
+                    accounts.forEach(function (entry) {
+                        var row = document.createElement("div");
+                        row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:8px;background:#09090b;border:1px solid #27272a;border-radius:6px;margin-bottom:6px;";
+                        var info = document.createElement("span");
+                        info.textContent = (entry.JellyfinUser || entry.JellyfinUserId) + " -> " + (entry.EmbyUsername || "(Token)");
+                        var rmBtn = document.createElement("button");
+                        rmBtn.type = "button";
+                        rmBtn.className = "mf-btn-sm";
+                        rmBtn.style.cssText = "background:#7f1d1d;color:#fff;";
+                        rmBtn.textContent = "Remove";
+                        rmBtn.onclick = async function () {
+                            await authFetch("/api/embyPlugin/users/" + encodeURIComponent(entry.JellyfinUserId || entry.JellyfinUser), { method: "DELETE" });
+                            loadConfig(page);
+                        };
+                        row.append(info, rmBtn);
+                        container.appendChild(row);
                     });
+                }
+
+                var pageElem = document.querySelector("#EmbyConfigPage");
+                pageElem.querySelectorAll(".mf-tab").forEach(function (tab) {
+                    tab.addEventListener("click", function () {
+                        pageElem.querySelectorAll(".mf-tab").forEach(function (t) { t.classList.remove("active"); });
+                        pageElem.querySelectorAll(".mf-panel").forEach(function (p) { p.classList.remove("active"); });
+                        tab.classList.add("active");
+                        var panel = pageElem.querySelector("#panel-" + tab.getAttribute("data-tab"));
+                        if (panel) panel.classList.add("active");
+                    });
+                });
+
+                pageElem.addEventListener("pageshow", function () {
+                    loadConfig(this);
+                    loadMultiServersAndTransfers(this);
+                });
+
+                pageElem.querySelector("#btnRefreshEmbyDiag").addEventListener("click", function () {
+                    loadDiagnostics(pageElem);
+                    loadMultiServersAndTransfers(pageElem);
+                });
+                pageElem.querySelector("#btnNewServerProfile").addEventListener("click", function () { openServerEditor(pageElem, -1); });
+                pageElem.querySelector("#btnCancelSrvEdit").addEventListener("click", function () {
+                    pageElem.querySelector("#serverEditorBox").style.display = "none";
+                });
+                pageElem.querySelector("#btnSaveServerProfile").addEventListener("click", function () {
+                    var idx = parseInt(getVal(pageElem, "#srvEditIdx", "-1"), 10);
+                    var existing = idx >= 0 && cachedServerProfiles[idx] ? cachedServerProfiles[idx] : {};
+                    var updated = Object.assign({}, existing, {
+                        name: getVal(pageElem, "#srvName").trim(),
+                        serverUrl: getVal(pageElem, "#srvUrl").trim(),
+                        serverType: getVal(pageElem, "#srvType", "Auto"),
+                        priority: parseInt(getVal(pageElem, "#srvPriority", "20"), 10) || 20,
+                        minReleaseYear: parseInt(getVal(pageElem, "#srvMinYear", "0"), 10) || 0,
+                        apiRequestDelayMs: parseInt(getVal(pageElem, "#srvDelayMs", "350"), 10) || 0,
+                        libraryMode: getVal(pageElem, "#srvLibMode", "Dedicated"),
+                        moviesLibraryName: getVal(pageElem, "#srvMoviesLib").trim(),
+                        seriesLibraryName: getVal(pageElem, "#srvSeriesLib").trim(),
+                        username: getVal(pageElem, "#srvUsername").trim(),
+                        apiKey: getVal(pageElem, "#srvApiKey").trim(),
+                        enabled: getChk(pageElem, "#srvEnabled"),
+                        includeUnknownYear: getChk(pageElem, "#srvIncludeUnknownYear")
+                    });
+                    var pw = getVal(pageElem, "#srvPassword");
+                    if (pw) updated.password = pw;
+                    if (idx >= 0) cachedServerProfiles[idx] = updated;
+                    else cachedServerProfiles.push(updated);
                     saveMultiServers(pageElem);
                 });
-                var pendingQuickConnect = null;
-                pageElem.querySelector("#btnQuickConnectSrv").addEventListener("click", function () {
-                    var url = pageElem.querySelector("#txtNewSrvUrl").value.trim();
-                    var statusEl = pageElem.querySelector("#quickConnectStatus");
-                    if (!url) {
-                        statusEl.textContent = "Enter Server URL first.";
-                        return;
-                    }
-                    if (!pendingQuickConnect || pendingQuickConnect.url !== url) {
-                        statusEl.textContent = "Initiating Quick Connect...";
-                        authFetch("/api/embyPlugin/quickconnect/initiate", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ serverUrl: url })
-                        }).then(function (r) { return r.json(); }).then(function (d) {
-                            if (d && d.ok) {
-                                pendingQuickConnect = { url: url, secret: d.secret };
-                                statusEl.textContent = "Quick Connect Code: " + d.code + " — Approve on remote Jellyfin, then click Quick Connect again to finish.";
-                            } else {
-                                statusEl.textContent = "Quick Connect failed: " + ((d && d.error) || "Unknown error");
-                            }
-                        }).catch(function (e) { statusEl.textContent = "Error: " + e.message; });
-                        return;
-                    }
-                    statusEl.textContent = "Completing Quick Connect pairing...";
-                    authFetch("/api/embyPlugin/quickconnect/finish", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ serverUrl: url, secret: pendingQuickConnect.secret })
-                    }).then(function (r) { return r.json(); }).then(function (d) {
-                        if (d && d.ok) {
-                            cachedServerProfiles.push({
-                                name: pageElem.querySelector("#txtNewSrvName").value.trim() || url,
-                                serverType: 2,
-                                libraryMode: parseInt(pageElem.querySelector("#selNewSrvLibMode").value, 10),
-                                badgeName: pageElem.querySelector("#txtNewSrvBadge").value.trim(),
-                        minReleaseYear: parseInt(pageElem.querySelector("#txtNewSrvMinYear").value, 10) || 0,
-                        includeUnknownYear: true,
-                                serverUrl: url,
-                                apiKey: d.accessToken,
-                                userId: d.userId,
-                                serverId: d.serverId,
-                                priority: parseInt(pageElem.querySelector("#txtNewSrvPrio").value, 10) || 20,
-                                enabled: true,
-                                enableLibraryFederation: true
-                            });
-                            pendingQuickConnect = null;
-                            statusEl.textContent = "Paired as " + (d.userName || "user") + "!";
-                            saveMultiServers(pageElem);
-                        } else {
-                            statusEl.textContent = (d && d.error) || "Not approved yet — approve code on remote server and click again.";
-                        }
-                    }).catch(function (e) { statusEl.textContent = "Error: " + e.message; });
-                });
-                pageElem.querySelector("#btnRefreshTransfers").addEventListener("click", function () { loadMultiServersAndTransfers(pageElem); });
-                pageElem.querySelector("#btnClearTransfers").addEventListener("click", function () {
-                    authFetch("/api/embyPlugin/transfers/clear", { method: "POST" }).then(function () { loadMultiServersAndTransfers(pageElem); });
-                });
-                pageElem.querySelector("#btnRunMigrationDryRun").addEventListener("click", function () {
-                    var resEl = pageElem.querySelector("#embyMigrationResult");
-                    resEl.textContent = "Running Dry-Run...";
-                    authFetch("/api/embyPlugin/Migration/DryRun", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ sourceRoot: pageElem.querySelector("#txtMigSourceRoot").value.trim() || "/data/cloud_pool" })
-                    }).then(function (r) { return r.json(); }).then(function (d) {
-                        resEl.textContent = "Plan " + (d.planId || "?") + ": " + ((d.items && d.items.length) || 0) + " match(es)" + ((d.errors && d.errors.length) ? (" | Errors: " + d.errors.join(", ")) : "");
-                    }).catch(function (e) { resEl.textContent = "Error: " + e.message; });
-                });
-                pageElem.querySelector("#btnRefreshEmbyDiag").addEventListener("click", function () { loadDiagnostics(pageElem); });
-                pageElem.querySelector("#selectMapJellyfinUser").addEventListener("change", function () {
-                    pageElem.querySelector("#txtMapEmbyUsername").value = this.value || "";
-                });
-                pageElem.querySelector("#EmbyConfigForm").addEventListener("submit", function (e) {
-                    e.preventDefault();
-                    saveConfig(pageElem);
-                    return false;
+
+                pageElem.querySelector("#btnRunEmbySyncNow").addEventListener("click", function () {
+                    var res = pageElem.querySelector("#embySyncActionResult");
+                    res.textContent = "Starting sync...";
+                    authFetch("/api/embyPlugin/sync", { method: "POST" })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) { res.textContent = d.message || "Sync triggered."; loadDiagnostics(pageElem); })
+                        .catch(function (e) { res.textContent = "Sync error: " + e; });
                 });
 
-                pageElem.querySelector("#btnTestEmbyConnection").addEventListener("click", function () {
-                    var statusEl = pageElem.querySelector("#embyConnStatus");
-                    statusEl.style.color = "#ffcc00";
-                    statusEl.textContent = "Testing connection...";
+                pageElem.querySelector("#btnTestEmbyAuth").addEventListener("click", function () {
+                    var res = pageElem.querySelector("#embyAuthTestResult");
+                    res.textContent = "Testing...";
                     authFetch("/api/embyPlugin/auth/test", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
-                            serverUrl: pageElem.querySelector("#txtEmbyServerUrl").value.trim(),
-                            username: pageElem.querySelector("#txtEmbyUsername").value.trim(),
-                            password: pageElem.querySelector("#txtEmbyPassword").value,
-                            token: pageElem.querySelector("#txtEmbyApiKey").value.trim()
+                            serverUrl: getVal(pageElem, "#txtEmbyServerUrl"),
+                            username: getVal(pageElem, "#txtEmbyUsername"),
+                            password: getVal(pageElem, "#txtEmbyPassword"),
+                            apiKey: getVal(pageElem, "#txtEmbyApiKey")
                         })
-                    }).then(function (res) { return res.json(); }).then(function (data) {
-                        if (data.ok) {
-                            statusEl.style.color = "#52B54B";
-                            statusEl.textContent = "✓ Connected as " + data.embyUser + " (Playback: " + (data.canPlay ? "OK" : "Restricted") + ")";
-                            loadDiagnostics(pageElem);
-                        } else {
-                            statusEl.style.color = "#ff4d4d";
-                            statusEl.textContent = "✗ Connection failed: " + (data.error || "Unknown error");
-                        }
-                    }).catch(function (err) {
-                        statusEl.style.color = "#ff4d4d";
-                        statusEl.textContent = "✗ Connection error: " + err.message;
-                    });
+                    }).then(function (r) { return r.json(); })
+                      .then(function (d) { res.textContent = d.ok ? ("Connected: " + d.serverName) : ("Failed: " + (d.error || "Unknown")); })
+                      .catch(function (e) { res.textContent = "Error: " + e; });
                 });
 
-                pageElem.querySelector("#btnLinkMappedUser").addEventListener("click", function () {
-                    var sel = pageElem.querySelector("#selectMapJellyfinUser");
-                    var jfUser = sel.value || "";
-                    var jfUid = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].getAttribute("data-uid") : "";
-                    var embyUser = pageElem.querySelector("#txtMapEmbyUsername").value.trim();
-                    var embyPass = pageElem.querySelector("#txtMapEmbyPassword").value;
-                    var serverUrl = pageElem.querySelector("#txtEmbyServerUrl").value.trim();
-                    var mapStatus = pageElem.querySelector("#embyMapStatus");
-                    if (!jfUser || !embyUser || !serverUrl) {
-                        mapStatus.style.color = "#ff4d4d";
-                        mapStatus.textContent = "Please fill Emby Server URL, Jellyfin User, and Emby Username.";
-                        return;
-                    }
-                    mapStatus.style.color = "#ffcc00";
-                    mapStatus.textContent = "Linking " + jfUser + "...";
-                    authFetch("/api/embyPlugin/auth/test", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            serverUrl: serverUrl,
-                            username: embyUser,
-                            password: embyPass,
-                            jellyfinUser: jfUser,
-                            jellyfinUserId: jfUid
-                        })
-                    }).then(function (res) { return res.json(); }).then(function (data) {
-                        if (data.ok) {
-                            mapStatus.style.color = "#52B54B";
-                            mapStatus.textContent = "✓ Linked " + jfUser + " to Emby user " + data.embyUser + "!";
-                            pageElem.querySelector("#txtMapEmbyPassword").value = "";
-                            loadConfig(pageElem);
-                        } else {
-                            mapStatus.style.color = "#ff4d4d";
-                            mapStatus.textContent = "✗ Link failed: " + (data.error || "Check credentials");
-                        }
-                    }).catch(function (err) {
-                        mapStatus.style.color = "#ff4d4d";
-                        mapStatus.textContent = "✗ Link error: " + err.message;
-                    });
-                });
-
-                pageElem.querySelector("#btnTriggerEmbySync").addEventListener("click", function () {
-                    var statusEl = pageElem.querySelector("#embyConnStatus");
-                    statusEl.style.color = "#ffcc00";
-                    statusEl.textContent = "Triggering sync...";
-                    authFetch("/api/embyPlugin/sync", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" }
-                    }).then(function (res) { return res.json(); }).then(function (data) {
-                        if (data.ok) {
-                            statusEl.style.color = "#52B54B";
-                            statusEl.textContent = "✓ Sync completed (" + (data.changes || 0) + " changes).";
-                            loadDiagnostics(pageElem);
-                        } else {
-                            statusEl.style.color = "#ff4d4d";
-                            statusEl.textContent = "✗ Sync error: " + (data.error || "Failed");
-                        }
-                    }).catch(function (err) {
-                        statusEl.style.color = "#ff4d4d";
-                        statusEl.textContent = "✗ Sync error: " + err.message;
-                    });
-                });
-
-                pageElem.querySelector("#btnTestSeerrConnection").addEventListener("click", function () {
-                    var statusEl = pageElem.querySelector("#seerrConnStatus");
-                    statusEl.style.color = "#ffcc00";
-                    statusEl.textContent = "Testing Seerr & Arr Guard...";
+                pageElem.querySelector("#btnTestSeerr").addEventListener("click", function () {
+                    var res = pageElem.querySelector("#embySeerrTestResult");
+                    res.textContent = "Testing Seerr...";
                     authFetch("/api/embyPlugin/seerr/test", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ seerrUrl: getVal(pageElem, "#txtSeerrUrl"), seerrApiKey: getVal(pageElem, "#txtSeerrApiKey") })
+                    }).then(function (r) { return r.json(); })
+                      .then(function (d) { res.textContent = d.ok ? "Seerr OK" : ("Failed: " + (d.error || "Unknown")); })
+                      .catch(function (e) { res.textContent = "Error: " + e; });
+                });
+
+                pageElem.querySelector("#btnAddUserMapping").addEventListener("click", function () {
+                    var sel = pageElem.querySelector("#selectMapJellyfinUser");
+                    var jfId = sel ? sel.value : "";
+                    var jfName = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "";
+                    authFetch("/api/embyPlugin/auth/test", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
-                            seerrUrl: pageElem.querySelector("#txtSeerrUrl").value.trim(),
-                            seerrApiKey: pageElem.querySelector("#txtSeerrApiKey").value.trim(),
-                            sonarrUrl: pageElem.querySelector("#txtSonarrUrl").value.trim(),
-                            sonarrApiKey: pageElem.querySelector("#txtSonarrApiKey").value.trim(),
-                            radarrUrl: pageElem.querySelector("#txtRadarrUrl").value.trim(),
-                            radarrApiKey: pageElem.querySelector("#txtRadarrApiKey").value.trim()
+                            serverUrl: getVal(pageElem, "#txtEmbyServerUrl"),
+                            username: getVal(pageElem, "#txtMapEmbyUsername"),
+                            password: getVal(pageElem, "#txtMapEmbyPassword"),
+                            jellyfinUserId: jfId,
+                            jellyfinUser: jfName,
+                            saveMapping: true
                         })
-                    }).then(function (res) { return res.json(); }).then(function (data) {
-                        if (data.ok) {
-                            statusEl.style.color = "#52B54B";
-                            var msg = "✓ Seerr: " + data.seerr;
-                            if (data.sonarr) msg += " | Sonarr: " + data.sonarr;
-                            if (data.radarr) msg += " | Radarr: " + data.radarr;
-                            statusEl.textContent = msg;
-                        } else {
-                            statusEl.style.color = "#ff4d4d";
-                            statusEl.textContent = "✗ Seerr error: " + (data.seerr || data.error || "Connection failed");
-                        }
+                    }).then(function () { loadConfig(pageElem); });
+                });
+
+                pageElem.querySelector("#EmbyConfigForm").addEventListener("submit", function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.EmbyServerUrl = getVal(pageElem, "#txtEmbyServerUrl").trim();
+                        config.EmbyUsername = getVal(pageElem, "#txtEmbyUsername").trim();
+                        config.EmbyPassword = getVal(pageElem, "#txtEmbyPassword");
+                        config.EmbyApiKey = getVal(pageElem, "#txtEmbyApiKey").trim();
+                        config.EnablePublicFallbackForUnlinkedUsers = getChk(pageElem, "#chkEnablePublicFallback");
+                        config.EnableLibraryFederation = getChk(pageElem, "#chkEnableLibraryFederation");
+                        config.EnableMoviesFederation = getChk(pageElem, "#chkEnableMoviesFederation");
+                        config.EnableSeriesFederation = getChk(pageElem, "#chkEnableSeriesFederation");
+                        config.EnableSmartCrossSourceDedup = getChk(pageElem, "#chkSmartCrossSourceDedup");
+                        config.AttachToExistingLibraries = getChk(pageElem, "#chkAttachToExistingLibraries");
+                        config.TargetMoviesLibraryName = getVal(pageElem, "#txtTargetMoviesLibrary").trim() || "Filme (Emby)";
+                        config.TargetSeriesLibraryName = getVal(pageElem, "#txtTargetSeriesLibrary").trim() || "Serien (Emby)";
+                        config.StrmLibraryPath = getVal(pageElem, "#txtStrmLibraryPath").trim() || "/data/emby";
+                        config.UseDirectEmbyStreamUrls = getChk(pageElem, "#chkUseDirectEmbyStreamUrls");
+                        config.SyncIntervalHours = parseInt(getVal(pageElem, "#txtSyncIntervalHours", "24"), 10) || 24;
+                        config.ApiRequestDelayMs = parseInt(getVal(pageElem, "#txtApiRequestDelayMs", "350"), 10) || 0;
+                        config.UserAgent = getVal(pageElem, "#txtUserAgent").trim();
+                        config.EnableIncrementalSync = getChk(pageElem, "#chkEnableIncrementalSync");
+                        config.EnablePlayheadSync = getChk(pageElem, "#chkEnablePlayheadSync");
+                        config.EnableFavoriteSync = getChk(pageElem, "#chkEnableFavoriteSync");
+                        config.FetchArtworkFromEmby = getChk(pageElem, "#chkFetchArtworkFromEmby");
+                        config.EnableSeerrRequestGuard = getChk(pageElem, "#chkEnableSeerrRequestGuard");
+                        config.SeerrUrl = getVal(pageElem, "#txtSeerrUrl").trim();
+                        config.SeerrApiKey = getVal(pageElem, "#txtSeerrApiKey").trim();
+                        config.SonarrUrl = getVal(pageElem, "#txtSonarrUrl").trim();
+                        config.SonarrApiKey = getVal(pageElem, "#txtSonarrApiKey").trim();
+                        config.RadarrUrl = getVal(pageElem, "#txtRadarrUrl").trim();
+                        config.RadarrApiKey = getVal(pageElem, "#txtRadarrApiKey").trim();
+                        config.EnableMediaSegments = getChk(pageElem, "#chkEnableMediaSegments");
+                        config.EnableArrIndexer = getChk(pageElem, "#chkEnableArrIndexer");
+                        config.ArrApiKey = getVal(pageElem, "#txtArrApiKey").trim();
+                        var priSel = pageElem.querySelector("#selectPrimaryJellyfinUser");
+                        config.PrimaryJellyfinUserId = priSel ? priSel.value : "";
+                        config.PrimaryJellyfinUser = (priSel && priSel.selectedOptions[0]) ? priSel.selectedOptions[0].textContent : "";
+
+                        return ApiClient.updatePluginConfiguration(pluginId, config);
+                    }).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
                     }).catch(function (err) {
-                        statusEl.style.color = "#ff4d4d";
-                        statusEl.textContent = "✗ Error: " + err.message;
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert("Error saving configuration: " + err);
                     });
                 });
             })();
