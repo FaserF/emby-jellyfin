@@ -64,17 +64,17 @@ public static class CrossSourceDeduplicator
         var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
         var streamHubRoot = !string.IsNullOrWhiteSpace(config.StreamHubRootPath) ? config.StreamHubRootPath.Trim() : "/data/animekai";
 
-        // Tier 0: Local real video files (never deleted)
-        var maxLocal = Math.Max(localMovieRoots.Count, localTvRoots.Count);
-        for (var i = 0; i < maxLocal; i++)
+        // Tier 0: Local real video files (never deleted) — filter movie & tv roots independently
+        var idx = 0;
+        foreach (var mDir in localMovieRoots.Where(p => !string.IsNullOrWhiteSpace(p) && !IsStreamHubPath(p, streamHubRoot)))
         {
-            var mDir = i < localMovieRoots.Count ? localMovieRoots[i] : string.Empty;
-            var tDir = i < localTvRoots.Count ? localTvRoots[i] : string.Empty;
-            if (IsStreamHubPath(mDir, streamHubRoot) || IsStreamHubPath(tDir, streamHubRoot))
-            {
-                continue;
-            }
-            tiers.Add(new SourceTier($"Local-{i}", 0, mDir, tDir, IsReadOnly: true));
+            tiers.Add(new SourceTier($"Local-Movies-{idx++}", 0, mDir, string.Empty, IsReadOnly: true));
+        }
+
+        idx = 0;
+        foreach (var tDir in localTvRoots.Where(p => !string.IsNullOrWhiteSpace(p) && !IsStreamHubPath(p, streamHubRoot)))
+        {
+            tiers.Add(new SourceTier($"Local-Tv-{idx++}", 0, string.Empty, tDir, IsReadOnly: true));
         }
 
         // Tier 1..N: Ordered server profiles (lower Priority value = higher priority)
