@@ -62,6 +62,9 @@ public class EmbyServerProfile
     public bool IncludeUnknownYear { get; set; } = true;
     public bool IsOnline { get; set; } = true;
     public DateTime? LastHealthCheckUtc { get; set; }
+    public DateTime? LastOnlineUtc { get; set; }
+    public DateTime? LastFullReconcileUtc { get; set; }
+    public int OfflineCleanupGraceDays { get; set; } = 7;
     public string LastError { get; set; } = string.Empty;
 
     public List<EmbyUserAccountEntry> UserAccounts { get; set; } = new();

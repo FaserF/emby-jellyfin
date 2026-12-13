@@ -85,7 +85,21 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var seenExternalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var profile in profiles.Where(p => p.EnableLibraryFederation))
             {
-                changes += await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, profile: profile, transferService: _transferService, seenExternalIds: seenExternalIds).ConfigureAwait(false);
+                if (!profile.IsOnline &&
+                    profile.OfflineCleanupGraceDays > 0 &&
+                    profile.LastOnlineUtc.HasValue &&
+                    (DateTime.UtcNow - profile.LastOnlineUtc.Value).TotalDays >= profile.OfflineCleanupGraceDays)
+                {
+                    changes += CleanupOfflineProfileStorage(config, profile, _logger);
+                    continue;
+                }
+
+                var profileChanges = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, profile: profile, transferService: _transferService, seenExternalIds: seenExternalIds).ConfigureAwait(false);
+                if (profile.IsOnline)
+                {
+                    profile.LastOnlineUtc = DateTime.UtcNow;
+                }
+                changes += profileChanges;
             }
         }
         else
@@ -620,6 +634,45 @@ public class SyncEmbyLibraryTask : IScheduledTask
             logger?.LogWarning(ex, "Failed to write file {Path}", path);
             return false;
         }
+    }
+
+    private static int CleanupOfflineProfileStorage(PluginConfiguration config, EmbyServerProfile profile, ILogger logger)
+    {
+        var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
+        var (moviesDir, tvDir) = profile.GetStorageDirectories(rootDir);
+        var removed = 0;
+
+        foreach (var dir in new[] { moviesDir, tvDir })
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            foreach (var sub in Directory.GetDirectories(dir))
+            {
+                try
+                {
+                    Directory.Delete(sub, recursive: true);
+                    removed++;
+                }
+                catch
+                {
+                    // Ignore transient lock
+                }
+            }
+        }
+
+        if (removed > 0)
+        {
+            profile.LastSyncUtc = null;
+            Plugin.Instance?.SaveConfiguration();
+            logger.LogWarning(
+                "Offline grace period ({Days}d) exceeded for '{Profile}'; removed {Count} stale directories (will re-sync when back online).",
+                profile.OfflineCleanupGraceDays, profile.Name, removed);
+        }
+
+        return removed;
     }
 
     public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null) =>
