@@ -640,7 +640,7 @@ public sealed class EmbyApiClient : IDisposable
             : "ProviderIds,ProductionYear,PremiereDate,Overview,Genres,CommunityRating,CriticRating,OfficialRating,CustomRating,RunTimeTicks,MediaSources,MediaStreams,SeriesName,SeriesId,ParentIndexNumber,IndexNumber,UserData,People,Studios,Tags,Taglines,Chapters,OriginalTitle,SortName,Status,AirDays,AirTime,DateCreated,Collections,CollectionName";
 
         var allItems = new List<EmbyItemDto>();
-        var pageSize = limit.HasValue && limit.Value > 0 ? Math.Min(limit.Value, 200) : 200;
+        var pageSize = limit.HasValue && limit.Value > 0 ? Math.Min(limit.Value, 500) : 500;
         var startIndex = 0;
         var activeToken = token;
         var delayMs = Config.ApiRequestDelayMs > 0 ? Config.ApiRequestDelayMs : 350;

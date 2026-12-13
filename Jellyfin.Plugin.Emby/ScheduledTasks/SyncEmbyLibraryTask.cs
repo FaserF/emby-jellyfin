@@ -93,20 +93,22 @@ public class SyncEmbyLibraryTask : IScheduledTask
             changes = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, transferService: _transferService).ConfigureAwait(false);
         }
 
-        if (config.EnableSmartCrossSourceDedup)
+        if (config.EnableSmartCrossSourceDedup && changes > 0)
         {
             var localMovies = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies");
             var localSeries = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "tvshows", "/data/tv");
             var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
             changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
         }
-        var streamUpdates = await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
-            _libraryManager,
-            _mediaSourceManager,
-            _mediaStreamRepository,
-            _mediaSourceProvider,
-            _logger,
-            cancellationToken).ConfigureAwait(false);
+        var streamUpdates = changes > 0
+            ? await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
+                _libraryManager,
+                _mediaSourceManager,
+                _mediaStreamRepository,
+                _mediaSourceProvider,
+                _logger,
+                cancellationToken).ConfigureAwait(false)
+            : 0;
         if (changes > 0 || streamUpdates > 0)
         {
             _libraryManager.QueueLibraryScan();
@@ -581,12 +583,16 @@ public class SyncEmbyLibraryTask : IScheduledTask
         {
             if (File.Exists(path))
             {
-                var existing = File.ReadAllText(path, Encoding.UTF8);
-                var normExisting = existing.TrimEnd('\r', '\n').Replace("\r\n", "\n").TrimStart('\uFEFF');
-                var normContent = content.TrimEnd('\r', '\n').Replace("\r\n", "\n").TrimStart('\uFEFF');
-                if (string.Equals(normExisting, normContent, StringComparison.Ordinal))
+                var info = new FileInfo(path);
+                if (Math.Abs(info.Length - Encoding.UTF8.GetByteCount(content)) <= 8)
                 {
-                    return false;
+                    var existing = File.ReadAllText(path, Encoding.UTF8);
+                    var normExisting = existing.TrimEnd('\r', '\n').Replace("\r\n", "\n").TrimStart('\uFEFF');
+                    var normContent = content.TrimEnd('\r', '\n').Replace("\r\n", "\n").TrimStart('\uFEFF');
+                    if (string.Equals(normExisting, normContent, StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
                 }
             }
 
