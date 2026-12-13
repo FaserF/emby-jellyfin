@@ -226,7 +226,7 @@ public class EmbyStartupService : IHostedService
         }
     }
 
-    private async Task EnsureEmbyLibrariesAsync()
+    public async Task EnsureEmbyLibrariesAsync()
     {
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         if (!config.EnableLibraryFederation || string.IsNullOrWhiteSpace(config.StrmLibraryPath))
@@ -302,21 +302,21 @@ public class EmbyStartupService : IHostedService
                     }
                 }
 
-                var existingMovies = vfs.FirstOrDefault(v => string.Equals(v.Name, moviesLibName, StringComparison.OrdinalIgnoreCase));
-                if (config.EnableMoviesFederation && existingMovies == null)
-                {
-                    var movieOpts = BuildFastEmbyLibraryOptions(moviesDir, "Movie");
-                    await _libraryManager.AddVirtualFolder(moviesLibName, CollectionTypeOptions.movies, movieOpts, true).ConfigureAwait(false);
-                    _logger.LogInformation("Created dedicated Jellyfin library '{Library}' pointing to {Path}", moviesLibName, moviesDir);
-                }
+                await EnsureDedicatedLibraryPairAsync(vfs, moviesLibName, moviesDir, seriesLibName, tvDir, config).ConfigureAwait(false);
+            }
 
-                var existingSeries = vfs.FirstOrDefault(v => string.Equals(v.Name, seriesLibName, StringComparison.OrdinalIgnoreCase));
-                if (config.EnableSeriesFederation && existingSeries == null)
-                {
-                    var seriesOpts = BuildFastEmbyLibraryOptions(tvDir, "Series");
-                    await _libraryManager.AddVirtualFolder(seriesLibName, CollectionTypeOptions.tvshows, seriesOpts, true).ConfigureAwait(false);
-                    _logger.LogInformation("Created dedicated Jellyfin library '{Library}' pointing to {Path}", seriesLibName, tvDir);
-                }
+            foreach (var profile in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
+            {
+                var (profileMoviesDir, profileTvDir) = profile.GetStorageDirectories(rootDir);
+                Directory.CreateDirectory(profileMoviesDir);
+                Directory.CreateDirectory(profileTvDir);
+                await EnsureDedicatedLibraryPairAsync(
+                    vfs,
+                    profile.GetEffectiveMoviesLibraryName(),
+                    profileMoviesDir,
+                    profile.GetEffectiveSeriesLibraryName(),
+                    profileTvDir,
+                    config).ConfigureAwait(false);
             }
 
             var targetMoviesName = !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)";
@@ -331,8 +331,21 @@ public class EmbyStartupService : IHostedService
                 EnsureLibraryArtwork(tvDir, targetSeriesName, "tv");
             }
 
+            foreach (var profile in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
+            {
+                var (profileMoviesDir, profileTvDir) = profile.GetStorageDirectories(rootDir);
+                if (config.EnableMoviesFederation)
+                {
+                    EnsureLibraryArtwork(profileMoviesDir, profile.GetEffectiveMoviesLibraryName(), "movies");
+                }
+                if (config.EnableSeriesFederation)
+                {
+                    EnsureLibraryArtwork(profileTvDir, profile.GetEffectiveSeriesLibraryName(), "tv");
+                }
+            }
+
             // Trigger initial background sync if credentials are configured
-            if (!string.IsNullOrWhiteSpace(config.GetNormalizedEmbyServerUrl()))
+            if (!string.IsNullOrWhiteSpace(config.GetNormalizedEmbyServerUrl()) || config.GetEffectiveServerProfiles().Count > 0)
             {
                 _ = Task.Run(async () =>
                 {
@@ -355,6 +368,31 @@ public class EmbyStartupService : IHostedService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed ensuring Emby federated library folders");
+        }
+    }
+
+    private async Task EnsureDedicatedLibraryPairAsync(
+        IReadOnlyList<VirtualFolderInfo> vfs,
+        string moviesLibName,
+        string moviesDir,
+        string seriesLibName,
+        string tvDir,
+        PluginConfiguration config)
+    {
+        var existingMovies = vfs.FirstOrDefault(v => string.Equals(v.Name, moviesLibName, StringComparison.OrdinalIgnoreCase));
+        if (config.EnableMoviesFederation && existingMovies == null)
+        {
+            var movieOpts = BuildFastEmbyLibraryOptions(moviesDir, "Movie");
+            await _libraryManager.AddVirtualFolder(moviesLibName, CollectionTypeOptions.movies, movieOpts, true).ConfigureAwait(false);
+            _logger.LogInformation("Created dedicated Jellyfin library '{Library}' pointing to {Path}", moviesLibName, moviesDir);
+        }
+
+        var existingSeries = vfs.FirstOrDefault(v => string.Equals(v.Name, seriesLibName, StringComparison.OrdinalIgnoreCase));
+        if (config.EnableSeriesFederation && existingSeries == null)
+        {
+            var seriesOpts = BuildFastEmbyLibraryOptions(tvDir, "Series");
+            await _libraryManager.AddVirtualFolder(seriesLibName, CollectionTypeOptions.tvshows, seriesOpts, true).ConfigureAwait(false);
+            _logger.LogInformation("Created dedicated Jellyfin library '{Library}' pointing to {Path}", seriesLibName, tvDir);
         }
     }
 

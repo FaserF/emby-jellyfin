@@ -233,12 +233,74 @@
         return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
+    var remoteServersCache = null;
+
+    function refreshRemoteServersStatus() {
+        authFetch("/api/embyPlugin/servers/status")
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (data) {
+                    remoteServersCache = data;
+                    applyPosterBadges();
+                }
+            })
+            .catch(function () { /* ignore background status error */ });
+    }
+
+    function applyPosterBadges() {
+        if (!remoteServersCache || !remoteServersCache.enablePosterBadges || !Array.isArray(remoteServersCache.servers)) return;
+        var servers = remoteServersCache.servers;
+        if (servers.length === 0) return;
+
+        var cards = document.querySelectorAll(".card[data-id], .cardBox");
+        cards.forEach(function (card) {
+            if (card.querySelector(".emby-remote-badge")) return;
+            var titleEl = card.querySelector(".cardText, .cardText-first");
+            var parentLib = card.closest("[data-parentid]") || card;
+            var cardText = (card.textContent || "").toLowerCase();
+
+            var matched = null;
+            for (var i = 0; i < servers.length; i++) {
+                var srv = servers[i];
+                var badge = (srv.badgeName || srv.name || "").toLowerCase();
+                if (badge && cardText.indexOf("(" + badge + ")") !== -1) {
+                    matched = srv;
+                    break;
+                }
+            }
+            if (!matched) return;
+
+            var imgContainer = card.querySelector(".cardImageContainer");
+            if (!imgContainer) return;
+
+            var badgeEl = document.createElement("div");
+            badgeEl.className = "emby-remote-badge";
+            badgeEl.style.cssText = "position:absolute;top:6px;left:6px;z-index:5;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:700;letter-spacing:0.3px;backdrop-filter:blur(4px);pointer-events:none;" +
+                (matched.isOnline === false
+                    ? "background:rgba(127,29,29,0.9);color:#fecaca;border:1px solid #ef4444;"
+                    : "background:rgba(15,23,42,0.82);color:#86efac;border:1px solid rgba(82,181,75,0.65);");
+            badgeEl.textContent = (matched.isOnline === false ? "🔴 " : "") + (matched.badgeName || "Remote");
+            imgContainer.appendChild(badgeEl);
+        });
+    }
+
     // Try injecting button on page load and navigation
     if (document.readyState === "complete" || document.readyState === "interactive") {
         injectTopEmbyButton();
+        refreshRemoteServersStatus();
     } else {
-        document.addEventListener("DOMContentLoaded", injectTopEmbyButton);
+        document.addEventListener("DOMContentLoaded", function () {
+            injectTopEmbyButton();
+            refreshRemoteServersStatus();
+        });
     }
-    window.addEventListener("viewshow", injectTopEmbyButton);
-    setInterval(injectTopEmbyButton, 3000);
+    window.addEventListener("viewshow", function () {
+        injectTopEmbyButton();
+        applyPosterBadges();
+    });
+    setInterval(function () {
+        injectTopEmbyButton();
+        applyPosterBadges();
+    }, 3000);
+    setInterval(refreshRemoteServersStatus, 60000);
 })();

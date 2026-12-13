@@ -32,6 +32,25 @@ public class EmbyExternalUrlProvider : IExternalUrlProvider
         }
 
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var profiles = config.GetEffectiveServerProfiles(includeDisabled: true);
+        var normalizedPath = item.Path?.Replace('\\', '/') ?? string.Empty;
+        var profile = profiles.FirstOrDefault(p =>
+            p.LibraryMode == ProfileLibraryMode.Dedicated &&
+            normalizedPath.Contains($"/profiles/{p.GetProfileSlug()}/", StringComparison.OrdinalIgnoreCase))
+            ?? profiles.FirstOrDefault();
+
+        if (profile != null)
+        {
+            var overrideBase = string.Equals(profile.Id, "default", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(config.PublicServerUrl)
+                ? config.PublicServerUrl
+                : null;
+            var profileUrl = profile.GetWebItemUrl(embyId, null, overrideBase);
+            if (!string.IsNullOrWhiteSpace(profileUrl))
+            {
+                return new[] { profileUrl };
+            }
+        }
+
         var baseUrl = !string.IsNullOrWhiteSpace(config.PublicServerUrl)
             ? config.PublicServerUrl
             : config.EmbyServerUrl;
@@ -45,7 +64,13 @@ public class EmbyExternalUrlProvider : IExternalUrlProvider
             ? config.EmbyServerId
             : "4cc53aaa34c54807874062c289fd8d47";
 
-        var url = $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={Uri.EscapeDataString(embyId)}&serverId={Uri.EscapeDataString(srvId)}";
-        return new[] { url };
+        var fallbackProfile = new EmbyServerProfile
+        {
+            ServerUrl = baseUrl,
+            ServerId = srvId,
+            ServerType = config.EmbyServerType,
+            DetectedServerType = config.EmbyDetectedServerType
+        };
+        return new[] { fallbackProfile.GetWebItemUrl(embyId) };
     }
 }

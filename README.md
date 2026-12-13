@@ -2,7 +2,7 @@
 
 # 🎬 Jellyfin Emby Federation & Bridge Plugin (`Jellyfin.Plugin.Emby`)
 
-**Emby Server Federation, Metadata Sync, and Stream Bridge for Jellyfin 10.10+ & 12.x**
+**Emby & Jellyfin Server Federation, Metadata Sync, and Stream Bridge for Jellyfin 10.10+ & 12.x**
 
 [![.NET 10.0](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Jellyfin 10.10+ | 12.x](https://img.shields.io/badge/Jellyfin-10.10%2B%20%7C%2012.x-00A4DC?logo=jellyfin&logoColor=white)](https://jellyfin.org/)
@@ -10,7 +10,7 @@
 [![Seerr Guard](https://img.shields.io/badge/Seerr%20Guard-Jellyseerr%20%2B%20Overseerr-E5A00D)](https://github.com/Fallenbagel/jellyseerr)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-*Integrates a remote Emby media server into Jellyfin with metadata mirroring, `.strm` direct-play or proxied streaming, multi-quality stream selection, configurable API rate-limiting, external Emby Web links, and a Seerr / Sonarr / Radarr duplicate request guard.*
+*Integrates remote Emby and Jellyfin media servers into Jellyfin with automatic server-type detection, per-server dedicated libraries, 1:1 metadata mirroring, `.strm` direct-play or proxied streaming, Quick Connect pairing, poster & offline-status badges, multi-quality stream selection, configurable API rate-limiting, external web links, and a Seerr / Sonarr / Radarr duplicate request guard.*
 
 </div>
 
@@ -290,7 +290,10 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 | **`/api/embyPlugin/check-availability`** | `GET` | Anonymous | Checks if a TMDb, TVDb, or IMDb ID exists on the remote Emby server. |
 | **`/api/embyPlugin/webhook/seerr`** | `POST` | Anonymous | Webhook receiver for Jellyseerr / Overseerr media requests. |
 | **`/api/embyPlugin/stream/{id}`** | `GET` | Anonymous | HTTP Range streaming proxy with direct stream redirection fallback. |
-| **`/api/embyPlugin/servers`** | `GET` / `POST` | Admin | Lists or updates multi-server `EmbyServerProfile` entries and download settings. |
+| **`/api/embyPlugin/servers`** | `GET` / `POST` | Admin | Lists or updates multi-server `EmbyServerProfile` entries (`Emby`/`Jellyfin`, `Dedicated`/`Shared` libraries) and download settings. |
+| **`/api/embyPlugin/servers/status`** | `GET` | Anonymous | Returns online/offline health, server type, badge name, and sync/auth timestamps for all profiles (`?check=true` for live ping). |
+| **`/api/embyPlugin/quickconnect/{initiate,finish}`** | `POST` | Admin | Initiates and completes passwordless Jellyfin Quick Connect pairing for a remote server profile. |
+| **`/api/embyPlugin/calendar`** | `GET` | Anonymous | Aggregates upcoming episodes across all online remote Emby/Jellyfin server profiles. |
 | **`/api/embyPlugin/transfers`** | `GET` | Admin | Lists active, queued, completed, and failed full-download transfer jobs. |
 | **`/api/embyPlugin/transfers/enqueue`** | `POST` | Admin | Enqueues an on-demand resumable HTTP Range download for an Emby item. |
 | **`/api/embyPlugin/Newznab`** | `GET` | `ArrApiKey` | Newznab XML/RSS indexer endpoint (`caps`, `search`, `tvsearch`, `movie`, `get`). |
@@ -304,6 +307,9 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 ```text
 /data/emby/
 ├── .embyignore                                      # Item exclusion blacklist
+├── profiles/<slug>/                                 # Per-server dedicated libraries (e.g. blessed-media)
+│   ├── movies/                                      # Dedicated Movies library: Filme (<Name>)
+│   └── tv/                                          # Dedicated TV library: Serien (<Name>)
 ├── movies/
 │   ├── poster.png                                   # Auto-provisioned library poster
 │   ├── backdrop.png                                 # Auto-provisioned library backdrop

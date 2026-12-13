@@ -12,6 +12,10 @@ public partial class PluginConfiguration : BasePluginConfiguration
         EmbyApiKey = string.Empty;
         EmbyUserId = string.Empty;
         EmbyServerId = string.Empty;
+        EmbyServerType = RemoteServerType.Auto;
+        EmbyDetectedServerType = RemoteServerType.Auto;
+        EmbyLastAuthUtc = null;
+        EnablePosterBadges = true;
         EnableStreamingChannel = true;
         EnablePublicFallbackForUnlinkedUsers = true;
         PrimaryJellyfinUser = string.Empty;
@@ -61,6 +65,10 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string EmbyApiKey { get; set; }
     public string EmbyUserId { get; set; }
     public string EmbyServerId { get; set; }
+    public RemoteServerType EmbyServerType { get; set; }
+    public RemoteServerType EmbyDetectedServerType { get; set; }
+    public DateTime? EmbyLastAuthUtc { get; set; }
+    public bool EnablePosterBadges { get; set; }
 
     public bool EnableStreamingChannel { get; set; }
     public bool EnablePublicFallbackForUnlinkedUsers { get; set; }
@@ -139,12 +147,17 @@ public partial class PluginConfiguration : BasePluginConfiguration
                 Name = "Primary Emby",
                 Enabled = true,
                 Priority = 1,
+                ServerType = EmbyServerType,
+                DetectedServerType = EmbyDetectedServerType,
+                LibraryMode = ProfileLibraryMode.Shared,
+                BadgeName = "Emby",
                 ServerUrl = legacyUrl,
                 Username = EmbyUsername,
                 Password = EmbyPassword,
                 ApiKey = EmbyApiKey,
                 UserId = EmbyUserId,
                 ServerId = EmbyServerId,
+                LastAuthUtc = EmbyLastAuthUtc,
                 SyncMode = DefaultSyncMode,
                 EnableLibraryFederation = EnableLibraryFederation,
                 EnablePlayheadSync = EnablePlayheadSync,

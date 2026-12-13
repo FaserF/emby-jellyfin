@@ -120,7 +120,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
         EmbyTransferService? transferService = null,
         HashSet<string>? seenExternalIds = null)
     {
-        var lastSync = profile?.LastSyncUtc ?? config.LastSyncUtc;
+        var lastSync = profile != null ? profile.LastSyncUtc : config.LastSyncUtc;
         if (!isManual && config.EnableIncrementalSync && lastSync.HasValue)
         {
             var interval = TimeSpan.FromHours(config.SyncIntervalHours > 0 ? config.SyncIntervalHours : 24);
@@ -131,20 +131,30 @@ public class SyncEmbyLibraryTask : IScheduledTask
             }
         }
 
+        if (profile != null && !await client.CheckServerHealthAsync(profile, cancellationToken).ConfigureAwait(false))
+        {
+            logger.LogWarning("Federation sync skipped for '{Server}': server is offline/unreachable ({Error}). Existing library entries preserved.", profile.Name, profile.LastError);
+            Plugin.Instance?.SaveConfiguration();
+            return 0;
+        }
+
         var (baseUrl, token, _, serverId) = profile != null
             ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
             : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
         {
-            logger.LogWarning("Emby library sync skipped: Emby server URL or credentials are not configured.");
+            logger.LogWarning("Emby library sync skipped: server URL or credentials are not configured.");
             return 0;
         }
 
         var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
-        var moviesDir = Path.Combine(rootDir, "movies");
-        var tvDir = Path.Combine(rootDir, "tv");
+        var (moviesDir, tvDir) = profile != null
+            ? profile.GetStorageDirectories(rootDir)
+            : (Path.Combine(rootDir, "movies"), Path.Combine(rootDir, "tv"));
         Directory.CreateDirectory(moviesDir);
         Directory.CreateDirectory(tvDir);
+        var remoteBadge = profile?.GetEffectiveBadgeName();
+        var shouldCrossProfileDedupe = seenExternalIds != null && (profile == null || profile.LibraryMode == ProfileLibraryMode.Shared);
 
         var ignored = LoadIgnoredIdentifiers(rootDir, config);
         var changes = 0;
@@ -174,7 +184,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             foreach (var m in movies)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(m.Id) || IsIgnored(m, ignored))
+                if (string.IsNullOrWhiteSpace(m.Id) || IsIgnored(m, ignored) || !m.IsPlayableRemoteItem())
                 {
                     continue;
                 }
@@ -204,7 +214,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 activeMovieDirs.Add(folderName);
                 var movieStem = Path.Combine(embyMovieDir, folderName);
                 var movieStrm = $"{movieStem}.strm";
-                if (seenExternalIds != null && !TryMarkExternalId(seenExternalIds, "movie", m))
+                if (shouldCrossProfileDedupe && !TryMarkExternalId(seenExternalIds!, "movie", m))
                 {
                     continue;
                 }
@@ -218,14 +228,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
                 else
                 {
-                    var streamUrl = BuildStrmContent(config, baseUrl, token, m.Id);
+                    var streamUrl = BuildStrmContent(config, baseUrl, token, m.Id, profile);
                     if (WriteIfChanged(movieStrm, streamUrl, logger))
                     {
                         changes++;
                     }
                 }
 
-                if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), FormatMovieNfo(m, baseUrl, serverId), logger))
+                if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), FormatMovieNfo(m, baseUrl, serverId, remoteBadge), logger))
                 {
                     changes++;
                 }
@@ -311,7 +321,11 @@ public class SyncEmbyLibraryTask : IScheduledTask
             foreach (var s in seriesList)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored))
+                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem())
+                {
+                    continue;
+                }
+                if (shouldCrossProfileDedupe && !TryMarkExternalId(seenExternalIds!, "series", s))
                 {
                     continue;
                 }
@@ -358,7 +372,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     var localNfo = Path.Combine(sDir, "tvshow.nfo");
                     if (!File.Exists(localNfo))
                     {
-                        if (WriteIfChanged(localNfo, FormatSeriesNfo(s, baseUrl, serverId), logger))
+                        if (WriteIfChanged(localNfo, FormatSeriesNfo(s, baseUrl, serverId, remoteBadge), logger))
                         {
                             changes++;
                         }
@@ -371,7 +385,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     var sDir = Path.Combine(tvDir, folderName);
                     seriesMap[s.Id] = (sDir, false, new HashSet<(int, int)>());
 
-                    if (WriteIfChanged(Path.Combine(sDir, "tvshow.nfo"), FormatSeriesNfo(s, baseUrl, serverId), logger))
+                    if (WriteIfChanged(Path.Combine(sDir, "tvshow.nfo"), FormatSeriesNfo(s, baseUrl, serverId, remoteBadge), logger))
                     {
                         changes++;
                     }
@@ -381,7 +395,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             foreach (var ep in episodes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(ep.Id))
+                if (string.IsNullOrWhiteSpace(ep.Id) || !ep.IsPlayableRemoteItem())
                 {
                     continue;
                 }
@@ -429,7 +443,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
                 else
                 {
-                    var streamUrl = BuildStrmContent(config, baseUrl, token, ep.Id);
+                    var streamUrl = BuildStrmContent(config, baseUrl, token, ep.Id, profile);
                     if (WriteIfChanged(epStrm, streamUrl, logger))
                     {
                         changes++;
@@ -473,6 +487,11 @@ public class SyncEmbyLibraryTask : IScheduledTask
             }
         }
 
+        if (profile != null)
+        {
+            profile.LastSyncUtc = DateTime.UtcNow;
+            profile.LastSyncItemCount = changes;
+        }
         config.LastSyncUtc = DateTime.UtcNow;
         config.LastSyncItemCount = changes;
         Plugin.Instance?.SaveConfiguration();
@@ -481,15 +500,21 @@ public class SyncEmbyLibraryTask : IScheduledTask
         return changes;
     }
 
-    private static string BuildStrmContent(PluginConfiguration config, string baseUrl, string token, string embyItemId)
+    private static string BuildStrmContent(PluginConfiguration config, string baseUrl, string token, string embyItemId, EmbyServerProfile? profile = null)
     {
         if (config.UseDirectEmbyStreamUrls)
         {
-            return $"{baseUrl.TrimEnd('/')}/emby/Videos/{Uri.EscapeDataString(embyItemId)}/stream?static=true&api_key={Uri.EscapeDataString(token)}\n";
+            var serverType = profile?.GetEffectiveServerType()
+                ?? (config.EmbyServerType != RemoteServerType.Auto ? config.EmbyServerType : config.EmbyDetectedServerType);
+            var prefix = EmbyServerProfile.GetApiPrefix(serverType);
+            return $"{baseUrl.TrimEnd('/')}{prefix}/Videos/{Uri.EscapeDataString(embyItemId)}/stream?static=true&api_key={Uri.EscapeDataString(token)}\n";
         }
 
         var pubUrl = config.GetPublicServerUrl();
-        return $"{pubUrl.TrimEnd('/')}/api/embyPlugin/stream/{Uri.EscapeDataString(embyItemId)}/stream.mkv\n";
+        var profileQuery = profile != null && !string.IsNullOrWhiteSpace(profile.Id)
+            ? $"?profileId={Uri.EscapeDataString(profile.Id)}"
+            : string.Empty;
+        return $"{pubUrl.TrimEnd('/')}/api/embyPlugin/stream/{Uri.EscapeDataString(embyItemId)}/stream.mkv{profileQuery}\n";
     }
 
     public static string BuildMovieFolderName(EmbyItemDto m)
@@ -569,11 +594,11 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
     }
 
-    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId) =>
-        EmbyNfoFormatter.FormatMovieNfo(item, baseUrl, serverId);
+    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null) =>
+        EmbyNfoFormatter.FormatMovieNfo(item, baseUrl, serverId, remoteBadgeName);
 
-    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId) =>
-        EmbyNfoFormatter.FormatSeriesNfo(item, baseUrl, serverId);
+    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null) =>
+        EmbyNfoFormatter.FormatSeriesNfo(item, baseUrl, serverId, remoteBadgeName);
 
     public static string FormatEpisodeNfo(EmbyItemDto item) =>
         EmbyNfoFormatter.FormatEpisodeNfo(item);

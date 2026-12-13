@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Jellyfin.Plugin.Emby.Configuration;
 
 public enum EmbySyncMode
@@ -6,12 +8,34 @@ public enum EmbySyncMode
     FullDownload = 1
 }
 
+public enum RemoteServerType
+{
+    Auto = 0,
+    Emby = 1,
+    Jellyfin = 2
+}
+
+public enum ProfileLibraryMode
+{
+    Shared = 0,
+    Dedicated = 1
+}
+
 public class EmbyServerProfile
 {
+    private static readonly Regex SlugRegex = new(@"[^a-z0-9\-]+", RegexOptions.Compiled);
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Primary Emby";
     public bool Enabled { get; set; } = true;
     public int Priority { get; set; } = 10;
+
+    public RemoteServerType ServerType { get; set; } = RemoteServerType.Auto;
+    public RemoteServerType DetectedServerType { get; set; } = RemoteServerType.Auto;
+    public ProfileLibraryMode LibraryMode { get; set; } = ProfileLibraryMode.Dedicated;
+    public string BadgeName { get; set; } = string.Empty;
+    public string MoviesLibraryName { get; set; } = string.Empty;
+    public string SeriesLibraryName { get; set; } = string.Empty;
 
     public string ServerUrl { get; set; } = string.Empty;
     public string Username { get; set; } = string.Empty;
@@ -27,11 +51,91 @@ public class EmbyServerProfile
     public int ApiRequestDelayMs { get; set; } = 50;
     public DateTime? LastSyncUtc { get; set; }
     public int LastSyncItemCount { get; set; }
+    public DateTime? LastAuthUtc { get; set; }
+    public int ReauthenticateIntervalDays { get; set; } = 3;
+    public bool IsOnline { get; set; } = true;
+    public DateTime? LastHealthCheckUtc { get; set; }
+    public string LastError { get; set; } = string.Empty;
 
     public List<EmbyUserAccountEntry> UserAccounts { get; set; } = new();
 
     public string GetNormalizedUrl()
         => string.IsNullOrWhiteSpace(ServerUrl) ? string.Empty : ServerUrl.Trim().TrimEnd('/');
+
+    public RemoteServerType GetEffectiveServerType()
+    {
+        if (ServerType != RemoteServerType.Auto)
+        {
+            return ServerType;
+        }
+
+        return DetectedServerType != RemoteServerType.Auto
+            ? DetectedServerType
+            : RemoteServerType.Emby;
+    }
+
+    public string GetApiPrefix()
+        => GetEffectiveServerType() == RemoteServerType.Jellyfin ? string.Empty : "/emby";
+
+    public static string GetApiPrefix(RemoteServerType serverType)
+        => serverType == RemoteServerType.Jellyfin ? string.Empty : "/emby";
+
+    public string GetWebItemUrl(string itemId, string? serverIdOverride = null, string? baseUrlOverride = null)
+    {
+        var cleanBase = !string.IsNullOrWhiteSpace(baseUrlOverride)
+            ? baseUrlOverride.Trim().TrimEnd('/')
+            : GetNormalizedUrl();
+        if (string.IsNullOrWhiteSpace(cleanBase) || string.IsNullOrWhiteSpace(itemId))
+        {
+            return string.Empty;
+        }
+
+        var srvId = !string.IsNullOrWhiteSpace(serverIdOverride) ? serverIdOverride : ServerId;
+        var encodedId = Uri.EscapeDataString(itemId);
+        var encodedSrv = Uri.EscapeDataString(srvId ?? string.Empty);
+
+        return GetEffectiveServerType() == RemoteServerType.Jellyfin
+            ? $"{cleanBase}/web/#/details?id={encodedId}{(string.IsNullOrEmpty(encodedSrv) ? string.Empty : $"&serverId={encodedSrv}")}"
+            : $"{cleanBase}/web/index.html#!/item?id={encodedId}{(string.IsNullOrEmpty(encodedSrv) ? string.Empty : $"&serverId={encodedSrv}")}";
+    }
+
+    public string GetProfileSlug()
+    {
+        var raw = !string.IsNullOrWhiteSpace(Name) ? Name : Id;
+        var slug = SlugRegex.Replace(raw.Trim().ToLowerInvariant().Replace(' ', '-'), "-").Trim('-');
+        return string.IsNullOrWhiteSpace(slug) ? Id.ToLowerInvariant() : slug;
+    }
+
+    public string GetEffectiveBadgeName()
+        => !string.IsNullOrWhiteSpace(BadgeName) ? BadgeName.Trim() : (string.IsNullOrWhiteSpace(Name) ? "Remote" : Name.Trim());
+
+    public string GetEffectiveMoviesLibraryName()
+        => !string.IsNullOrWhiteSpace(MoviesLibraryName) ? MoviesLibraryName.Trim() : $"Filme ({GetEffectiveBadgeName()})";
+
+    public string GetEffectiveSeriesLibraryName()
+        => !string.IsNullOrWhiteSpace(SeriesLibraryName) ? SeriesLibraryName.Trim() : $"Serien ({GetEffectiveBadgeName()})";
+
+    public (string MoviesDir, string TvDir) GetStorageDirectories(string rootDir)
+    {
+        var cleanRoot = string.IsNullOrWhiteSpace(rootDir) ? "/data/emby" : rootDir.Trim();
+        if (LibraryMode == ProfileLibraryMode.Shared)
+        {
+            return (Path.Combine(cleanRoot, "movies"), Path.Combine(cleanRoot, "tv"));
+        }
+
+        var profileRoot = Path.Combine(cleanRoot, "profiles", GetProfileSlug());
+        return (Path.Combine(profileRoot, "movies"), Path.Combine(profileRoot, "tv"));
+    }
+
+    public bool NeedsReauthentication()
+    {
+        if (ReauthenticateIntervalDays <= 0 || string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
+        {
+            return false;
+        }
+
+        return !LastAuthUtc.HasValue || (DateTime.UtcNow - LastAuthUtc.Value).TotalDays >= ReauthenticateIntervalDays;
+    }
 
     public EmbyUserAccountEntry? GetAccountForUser(string? usernameOrId, bool allowPublicFallback)
     {

@@ -58,7 +58,8 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             return Enumerable.Empty<MediaSourceInfo>();
         }
 
-        var cacheKey = $"emby_{embyId}";
+        var profile = _coordinator?.ResolveProfileForItem(item.Path);
+        var cacheKey = $"emby_{profile?.Id ?? "default"}_{embyId}";
         if (_sourceCache.TryGetValue(cacheKey, out var cached) && DateTime.UtcNow - cached.CachedAt < CacheTtl)
         {
             return cached.Sources.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}")).ToList();
@@ -71,13 +72,17 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                 _httpClientFactory.CreateClient("Emby"),
                 _loggerFactory.CreateLogger<EmbyApiClient>());
 
-            var (baseUrl, token, _, _) = await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
+            var (baseUrl, token, _, _) = profile != null
+                ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
+                : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
             {
                 return Enumerable.Empty<MediaSourceInfo>();
             }
 
-            var embyItem = await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
+            var embyItem = profile != null
+                ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
+                : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
             var embySources = embyItem?.MediaSources != null && embyItem.MediaSources.Count > 0
                 ? embyItem.MediaSources
                 : new List<EmbyMediaSourceDto>();
@@ -99,14 +104,13 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                 var container = !string.IsNullOrWhiteSpace(embySource.Container) ? embySource.Container : "mkv";
                 var isDirectPlayContainer = true;
 
+                var profileQuery = profile != null && !string.IsNullOrWhiteSpace(profile.Id)
+                    ? $"?profileId={Uri.EscapeDataString(profile.Id)}"
+                    : string.Empty;
+                var mediaSourceIdArg = sourceIndex > 0 && !string.IsNullOrWhiteSpace(embySource.Id) ? embySource.Id : null;
                 var streamUrl = config.UseDirectEmbyStreamUrls
-                    ? client.GetDirectStreamUrl(baseUrl, embyId, token)
-                    : $"http://127.0.0.1:8096/api/embyPlugin/stream/{embyId}/stream.{container}";
-
-                if (sourceIndex > 0 && !string.IsNullOrWhiteSpace(embySource.Id))
-                {
-                    streamUrl = $"{baseUrl.TrimEnd('/')}/emby/Videos/{Uri.EscapeDataString(embyId)}/stream?static=true&MediaSourceId={Uri.EscapeDataString(embySource.Id)}&api_key={Uri.EscapeDataString(token)}";
-                }
+                    ? client.GetDirectStreamUrl(baseUrl, embyId, token, profile?.GetEffectiveServerType(), mediaSourceIdArg)
+                    : $"http://127.0.0.1:8096/api/embyPlugin/stream/{embyId}/stream.{container}{profileQuery}";
 
                 var streams = new List<MediaStream>();
                 int? defaultAudioIdx = null;
@@ -291,7 +295,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                 var imdb = item.ProviderIds.TryGetValue("Imdb", out var iv) ? iv : embyItem?.GetProviderId("Imdb");
                 var embyType = item is Episode ? "Episode" : "Movie";
                 var extraMatches = await _coordinator.FindMatchingItemsAcrossServersAsync(embyType, tmdb, tvdb, imdb, cancellationToken).ConfigureAwait(false);
-                foreach (var (profile, altItem, altBaseUrl, altToken) in extraMatches)
+                foreach (var (srvProfile, altItem, altBaseUrl, altToken) in extraMatches)
                 {
                     if (string.Equals(altBaseUrl.TrimEnd('/'), baseUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
                     {
@@ -299,12 +303,12 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                     }
 
                     var altUrl = config.UseDirectEmbyStreamUrls
-                        ? client.GetDirectStreamUrl(altBaseUrl, altItem.Id, altToken)
-                        : $"http://127.0.0.1:8096/api/embyPlugin/stream/{altItem.Id}/stream.mkv";
+                        ? client.GetDirectStreamUrl(altBaseUrl, altItem.Id, altToken, srvProfile.GetEffectiveServerType())
+                        : $"http://127.0.0.1:8096/api/embyPlugin/stream/{altItem.Id}/stream.mkv?profileId={Uri.EscapeDataString(srvProfile.Id)}";
                     resultSources.Add(new MediaSourceInfo
                     {
                         Id = $"{item.Id:N}_{sourceIndex++}",
-                        Name = $"[{profile.Name}] {altItem.Name}",
+                        Name = $"[{srvProfile.Name}] {altItem.Name}",
                         Path = altUrl,
                         Protocol = MediaProtocol.Http,
                         Container = altItem.MediaSources?.FirstOrDefault()?.Container ?? "mkv",

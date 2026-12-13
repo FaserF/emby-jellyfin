@@ -106,14 +106,41 @@ public class EmbyPluginController : ControllerBase
         }
 
         using var client = CreateClient();
-        var auth = await client.AuthenticateByNameAsync(request.ServerUrl, request.Username, request.Password ?? string.Empty, cancellationToken).ConfigureAwait(false);
+        var requestedType = request.ServerType ?? RemoteServerType.Auto;
+        var (detectedType, sysInfo) = await client.DetectServerTypeAsync(request.ServerUrl, cancellationToken).ConfigureAwait(false);
+        var effectiveType = requestedType != RemoteServerType.Auto
+            ? requestedType
+            : (detectedType != RemoteServerType.Auto ? detectedType : RemoteServerType.Emby);
+
+        var auth = await client.AuthenticateByNameAsync(request.ServerUrl, request.Username, request.Password ?? string.Empty, effectiveType, cancellationToken).ConfigureAwait(false);
         if (auth == null || string.IsNullOrWhiteSpace(auth.AccessToken))
         {
-            return StatusCode(StatusCodes.Status401Unauthorized, new { ok = false, error = "Emby authentication failed. Please check URL, username, and password." });
+            return StatusCode(StatusCodes.Status401Unauthorized, new { ok = false, error = $"{effectiveType} authentication failed. Please check URL, username, and password." });
         }
 
         var config = Config;
-        if (!string.IsNullOrWhiteSpace(request.JellyfinUser))
+        if (!string.IsNullOrWhiteSpace(request.ProfileId))
+        {
+            var profile = config.ServerProfiles?.FirstOrDefault(p => string.Equals(p.Id, request.ProfileId, StringComparison.OrdinalIgnoreCase));
+            if (profile != null)
+            {
+                profile.ServerUrl = request.ServerUrl.Trim().TrimEnd('/');
+                profile.Username = request.Username.Trim();
+                if (!string.IsNullOrWhiteSpace(request.Password))
+                {
+                    profile.Password = request.Password;
+                }
+                profile.ServerType = requestedType;
+                profile.DetectedServerType = detectedType != RemoteServerType.Auto ? detectedType : effectiveType;
+                profile.ApiKey = auth.AccessToken;
+                profile.UserId = auth.User?.Id ?? string.Empty;
+                profile.ServerId = !string.IsNullOrWhiteSpace(auth.ServerId) ? auth.ServerId : (sysInfo?.Id ?? string.Empty);
+                profile.LastAuthUtc = DateTime.UtcNow;
+                profile.IsOnline = true;
+                profile.LastError = string.Empty;
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(request.JellyfinUser))
         {
             config.UserAccounts ??= new List<EmbyUserAccountEntry>();
             var existing = config.UserAccounts.FirstOrDefault(u =>
@@ -141,23 +168,33 @@ public class EmbyPluginController : ControllerBase
                 config.EmbyPassword = request.Password;
             }
 
+            config.EmbyServerType = requestedType;
+            config.EmbyDetectedServerType = detectedType != RemoteServerType.Auto ? detectedType : effectiveType;
             config.EmbyApiKey = auth.AccessToken;
             config.EmbyUserId = auth.User?.Id ?? string.Empty;
-            config.EmbyServerId = auth.ServerId;
+            config.EmbyServerId = !string.IsNullOrWhiteSpace(auth.ServerId) ? auth.ServerId : (sysInfo?.Id ?? string.Empty);
+            config.EmbyLastAuthUtc = DateTime.UtcNow;
         }
 
         Plugin.Instance?.SaveConfiguration();
 
         // High-speed probe: single combined query requesting only Id, avoiding heavy table joins (Chapters, Streams, People)
-        var sample = await client.GetItemsAsync("Movie,Series", limit: 1, fields: "Id", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var targetProfile = !string.IsNullOrWhiteSpace(request.ProfileId)
+            ? config.ServerProfiles?.FirstOrDefault(p => string.Equals(p.Id, request.ProfileId, StringComparison.OrdinalIgnoreCase))
+            : null;
+        var sample = targetProfile != null
+            ? await client.GetItemsForProfileAsync(targetProfile, "Movie,Series", limit: 1, fields: "Id", cancellationToken: cancellationToken).ConfigureAwait(false)
+            : await client.GetItemsAsync("Movie,Series", limit: 1, fields: "Id", cancellationToken: cancellationToken).ConfigureAwait(false);
 
         return Ok(new
         {
             ok = true,
             serverUrl = request.ServerUrl.Trim().TrimEnd('/'),
+            serverType = effectiveType.ToString(),
+            serverName = sysInfo?.ServerName ?? string.Empty,
             embyUser = auth.User?.Name ?? request.Username,
             embyUserId = auth.User?.Id,
-            serverId = auth.ServerId,
+            serverId = !string.IsNullOrWhiteSpace(auth.ServerId) ? auth.ServerId : (sysInfo?.Id ?? string.Empty),
             canDownload = auth.User?.Policy?.EnableContentDownloading ?? true,
             canPlay = auth.User?.Policy?.EnableMediaPlayback ?? true,
             sampleReachable = sample.Count > 0
@@ -564,16 +601,24 @@ public class EmbyPluginController : ControllerBase
         [FromRoute] string embyItemId,
         [FromRoute] string? filename = null,
         [FromQuery] bool proxy = false,
+        [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
     {
         using var client = CreateClient();
-        var (baseUrl, token, _, _) = await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
+        var profiles = Config.GetEffectiveServerProfiles(includeDisabled: true);
+        var profile = !string.IsNullOrWhiteSpace(profileId)
+            ? profiles.FirstOrDefault(p => string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase))
+            : profiles.FirstOrDefault();
+
+        var (baseUrl, token, _, _) = profile != null
+            ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
+            : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
         {
-            return NotFound("Emby server not configured");
+            return NotFound("Remote server not configured");
         }
 
-        var targetUrl = client.GetDirectStreamUrl(baseUrl, embyItemId, token);
+        var targetUrl = client.GetDirectStreamUrl(baseUrl, embyItemId, token, profile?.GetEffectiveServerType());
         if (!proxy && Config.UseDirectEmbyStreamUrls)
         {
             return Redirect(targetUrl);
@@ -735,6 +780,149 @@ public class EmbyPluginController : ControllerBase
         var dtos = items.Select(i => _virtualStore.ToBaseItemDto(_virtualStore.Register(i), config, srvId)).ToArray();
         return Ok(new QueryResult<BaseItemDto>(dtos));
     }
+
+    [HttpGet("servers/status")]
+    public async Task<ActionResult> GetServersStatus(
+        [FromQuery] bool check = false,
+        CancellationToken cancellationToken = default)
+    {
+        var profiles = Config.GetEffectiveServerProfiles(includeDisabled: true);
+        if (check)
+        {
+            using var client = CreateClient();
+            foreach (var p in profiles.Where(p => p.Enabled))
+            {
+                await client.CheckServerHealthAsync(p, cancellationToken).ConfigureAwait(false);
+            }
+            Plugin.Instance?.SaveConfiguration();
+        }
+
+        return Ok(new
+        {
+            enablePosterBadges = Config.EnablePosterBadges,
+            servers = profiles.Select(p => new
+            {
+                id = p.Id,
+                name = p.Name,
+                badgeName = p.GetEffectiveBadgeName(),
+                serverType = p.GetEffectiveServerType().ToString(),
+                libraryMode = p.LibraryMode.ToString(),
+                enabled = p.Enabled,
+                isOnline = p.IsOnline,
+                lastHealthCheckUtc = p.LastHealthCheckUtc,
+                lastSyncUtc = p.LastSyncUtc,
+                lastAuthUtc = p.LastAuthUtc,
+                lastError = p.LastError
+            }).ToArray()
+        });
+    }
+
+    [HttpPost("quickconnect/initiate")]
+    public async Task<ActionResult> InitiateQuickConnect(
+        [FromBody] QuickConnectInitiateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ControllerAuthHelper.TryGetCaller(User, _userManager, out var caller) || caller == null || !caller.IsAdmin)
+        {
+            return Forbid();
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ServerUrl))
+        {
+            return BadRequest(new { ok = false, error = "ServerUrl is required." });
+        }
+
+        using var client = CreateClient();
+        var res = await client.InitiateQuickConnectAsync(request.ServerUrl, cancellationToken).ConfigureAwait(false);
+        if (res == null || string.IsNullOrWhiteSpace(res.Secret))
+        {
+            return BadRequest(new { ok = false, error = "Quick Connect is not enabled or unreachable on remote server." });
+        }
+
+        return Ok(new { ok = true, secret = res.Secret, code = res.Code });
+    }
+
+    [HttpPost("quickconnect/finish")]
+    public async Task<ActionResult> FinishQuickConnect(
+        [FromBody] QuickConnectFinishRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ControllerAuthHelper.TryGetCaller(User, _userManager, out var caller) || caller == null || !caller.IsAdmin)
+        {
+            return Forbid();
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ServerUrl) || string.IsNullOrWhiteSpace(request.Secret))
+        {
+            return BadRequest(new { ok = false, error = "ServerUrl and Secret are required." });
+        }
+
+        using var client = CreateClient();
+        var auth = await client.AuthenticateWithQuickConnectAsync(request.ServerUrl, request.Secret, cancellationToken).ConfigureAwait(false);
+        if (auth == null || string.IsNullOrWhiteSpace(auth.AccessToken))
+        {
+            return StatusCode(StatusCodes.Status401Unauthorized, new { ok = false, error = "Quick Connect code not yet approved on remote server." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.ProfileId))
+        {
+            var profile = Config.ServerProfiles?.FirstOrDefault(p => string.Equals(p.Id, request.ProfileId, StringComparison.OrdinalIgnoreCase));
+            if (profile != null)
+            {
+                profile.ServerType = RemoteServerType.Jellyfin;
+                profile.DetectedServerType = RemoteServerType.Jellyfin;
+                profile.ApiKey = auth.AccessToken;
+                profile.UserId = auth.User?.Id ?? string.Empty;
+                profile.ServerId = auth.ServerId;
+                profile.LastAuthUtc = DateTime.UtcNow;
+                profile.IsOnline = true;
+                profile.LastError = string.Empty;
+                Plugin.Instance?.SaveConfiguration();
+            }
+        }
+
+        return Ok(new
+        {
+            ok = true,
+            accessToken = auth.AccessToken,
+            userId = auth.User?.Id,
+            userName = auth.User?.Name,
+            serverId = auth.ServerId
+        });
+    }
+
+    [HttpGet("calendar")]
+    public async Task<ActionResult> GetUpcomingCalendar(
+        [FromQuery] int limit = 40,
+        CancellationToken cancellationToken = default)
+    {
+        var profiles = Config.GetEffectiveServerProfiles().Where(p => p.IsOnline).ToList();
+        using var client = CreateClient();
+        var results = new List<object>();
+
+        foreach (var profile in profiles)
+        {
+            var upcoming = await client.GetUpcomingEpisodesAsync(profile, limit, cancellationToken).ConfigureAwait(false);
+            foreach (var ep in upcoming)
+            {
+                results.Add(new
+                {
+                    serverId = profile.Id,
+                    serverName = profile.Name,
+                    badgeName = profile.GetEffectiveBadgeName(),
+                    id = ep.Id,
+                    name = ep.Name,
+                    seriesName = ep.SeriesName,
+                    seasonNumber = ep.ParentIndexNumber,
+                    episodeNumber = ep.IndexNumber,
+                    premiereDate = ep.PremiereDate,
+                    overview = ep.Overview
+                });
+            }
+        }
+
+        return Ok(new { items = results });
+    }
 }
 
 public class SeerrTestRequest
@@ -754,4 +942,18 @@ public class EmbyAuthTestRequest
     public string? Password { get; set; }
     public string? JellyfinUser { get; set; }
     public string? JellyfinUserId { get; set; }
+    public string? ProfileId { get; set; }
+    public RemoteServerType? ServerType { get; set; }
+}
+
+public class QuickConnectInitiateRequest
+{
+    public string ServerUrl { get; set; } = string.Empty;
+}
+
+public class QuickConnectFinishRequest
+{
+    public string ServerUrl { get; set; } = string.Empty;
+    public string Secret { get; set; } = string.Empty;
+    public string? ProfileId { get; set; }
 }

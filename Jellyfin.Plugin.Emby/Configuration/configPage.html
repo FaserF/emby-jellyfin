@@ -211,16 +211,28 @@
                                 <span>Auto-remove .strm pointer after Full Download completes</span>
                             </label>
                             <div style="margin-top:8px;margin-bottom:12px;">
-                                <div style="font-weight:bold;margin-bottom:6px;">Configured Emby Server Profiles</div>
+                                <div style="font-weight:bold;margin-bottom:6px;">Configured Remote Server Profiles (Emby &amp; Jellyfin)</div>
                                 <div id="embyServersList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;"></div>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                                    <input is="emby-input" type="text" id="txtNewSrvName" placeholder="Name (e.g. Peer 2)" style="width:140px;" />
-                                    <input is="emby-input" type="url" id="txtNewSrvUrl" placeholder="https://emby2.example.com" style="width:220px;" />
-                                    <input is="emby-input" type="text" id="txtNewSrvUser" placeholder="Username" style="width:120px;" />
-                                    <input is="emby-input" type="password" id="txtNewSrvPass" placeholder="Password" style="width:120px;" />
-                                    <input is="emby-input" type="number" id="txtNewSrvPrio" value="20" placeholder="Prio" style="width:70px;" />
+                                    <input is="emby-input" type="text" id="txtNewSrvName" placeholder="Name (e.g. Blessed Media)" style="width:150px;" />
+                                    <select is="emby-select" id="selNewSrvType" style="width:110px;">
+                                        <option value="0">Auto</option>
+                                        <option value="1">Emby</option>
+                                        <option value="2">Jellyfin</option>
+                                    </select>
+                                    <select is="emby-select" id="selNewSrvLibMode" style="width:150px;">
+                                        <option value="1">Dedicated Libraries</option>
+                                        <option value="0">Shared Emby Libs</option>
+                                    </select>
+                                    <input is="emby-input" type="url" id="txtNewSrvUrl" placeholder="https://remote-server.example.com" style="width:220px;" />
+                                    <input is="emby-input" type="text" id="txtNewSrvUser" placeholder="Username" style="width:115px;" />
+                                    <input is="emby-input" type="password" id="txtNewSrvPass" placeholder="Password" style="width:115px;" />
+                                    <input is="emby-input" type="text" id="txtNewSrvBadge" placeholder="Badge (optional)" style="width:110px;" />
+                                    <input is="emby-input" type="number" id="txtNewSrvPrio" value="20" placeholder="Prio" style="width:65px;" />
                                     <button is="emby-button" type="button" id="btnAddServerProfile" class="raised" style="background:#2563eb;color:#fff;"><span>➕ Add Server</span></button>
+                                    <button is="emby-button" type="button" id="btnQuickConnectSrv" class="raised" style="background:#0f766e;color:#fff;"><span>🔑 Quick Connect</span></button>
                                 </div>
+                                <div id="quickConnectStatus" style="font-size:12px;color:#38bdf8;margin-top:6px;"></div>
                             </div>
                             <div style="border-top:1px solid #333;padding-top:10px;">
                                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -498,7 +510,10 @@
                         row.style.cssText = "display:flex;gap:8px;align-items:center;background:#18181b;padding:8px 10px;border-radius:6px;border:1px solid #333;";
                         var info = document.createElement("span");
                         info.style.flex = "1";
-                        info.textContent = "#" + srv.priority + " • " + srv.name + " (" + srv.serverUrl + ") • " + srv.effectiveSyncMode;
+                        var statusDot = srv.isOnline === false ? "🔴 Offline" : "🟢 Online";
+                        var srvTypeLabel = srv.effectiveServerType || srv.serverType || "Auto";
+                        var libModeLabel = srv.libraryMode === "Dedicated" ? "Dedicated Libs" : "Shared Libs";
+                        info.textContent = statusDot + " • #" + srv.priority + " • " + srv.name + " [" + srvTypeLabel + " | " + libModeLabel + "] (" + srv.serverUrl + ")";
                         var rm = document.createElement("button");
                         rm.type = "button";
                         rm.textContent = "🗑️";
@@ -570,6 +585,9 @@
                     if (!url) return;
                     cachedServerProfiles.push({
                         name: pageElem.querySelector("#txtNewSrvName").value.trim() || url,
+                        serverType: parseInt(pageElem.querySelector("#selNewSrvType").value, 10) || 0,
+                        libraryMode: parseInt(pageElem.querySelector("#selNewSrvLibMode").value, 10),
+                        badgeName: pageElem.querySelector("#txtNewSrvBadge").value.trim(),
                         serverUrl: url,
                         username: pageElem.querySelector("#txtNewSrvUser").value.trim(),
                         password: pageElem.querySelector("#txtNewSrvPass").value,
@@ -578,6 +596,58 @@
                         enableLibraryFederation: true
                     });
                     saveMultiServers(pageElem);
+                });
+                var pendingQuickConnect = null;
+                pageElem.querySelector("#btnQuickConnectSrv").addEventListener("click", function () {
+                    var url = pageElem.querySelector("#txtNewSrvUrl").value.trim();
+                    var statusEl = pageElem.querySelector("#quickConnectStatus");
+                    if (!url) {
+                        statusEl.textContent = "Enter Server URL first.";
+                        return;
+                    }
+                    if (!pendingQuickConnect || pendingQuickConnect.url !== url) {
+                        statusEl.textContent = "Initiating Quick Connect...";
+                        authFetch("/api/embyPlugin/quickconnect/initiate", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ serverUrl: url })
+                        }).then(function (r) { return r.json(); }).then(function (d) {
+                            if (d && d.ok) {
+                                pendingQuickConnect = { url: url, secret: d.secret };
+                                statusEl.textContent = "Quick Connect Code: " + d.code + " — Approve on remote Jellyfin, then click Quick Connect again to finish.";
+                            } else {
+                                statusEl.textContent = "Quick Connect failed: " + ((d && d.error) || "Unknown error");
+                            }
+                        }).catch(function (e) { statusEl.textContent = "Error: " + e.message; });
+                        return;
+                    }
+                    statusEl.textContent = "Completing Quick Connect pairing...";
+                    authFetch("/api/embyPlugin/quickconnect/finish", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ serverUrl: url, secret: pendingQuickConnect.secret })
+                    }).then(function (r) { return r.json(); }).then(function (d) {
+                        if (d && d.ok) {
+                            cachedServerProfiles.push({
+                                name: pageElem.querySelector("#txtNewSrvName").value.trim() || url,
+                                serverType: 2,
+                                libraryMode: parseInt(pageElem.querySelector("#selNewSrvLibMode").value, 10),
+                                badgeName: pageElem.querySelector("#txtNewSrvBadge").value.trim(),
+                                serverUrl: url,
+                                apiKey: d.accessToken,
+                                userId: d.userId,
+                                serverId: d.serverId,
+                                priority: parseInt(pageElem.querySelector("#txtNewSrvPrio").value, 10) || 20,
+                                enabled: true,
+                                enableLibraryFederation: true
+                            });
+                            pendingQuickConnect = null;
+                            statusEl.textContent = "Paired as " + (d.userName || "user") + "!";
+                            saveMultiServers(pageElem);
+                        } else {
+                            statusEl.textContent = (d && d.error) || "Not approved yet — approve code on remote server and click again.";
+                        }
+                    }).catch(function (e) { statusEl.textContent = "Error: " + e.message; });
                 });
                 pageElem.querySelector("#btnRefreshTransfers").addEventListener("click", function () { loadMultiServersAndTransfers(pageElem); });
                 pageElem.querySelector("#btnClearTransfers").addEventListener("click", function () {

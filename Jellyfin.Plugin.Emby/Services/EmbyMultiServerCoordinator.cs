@@ -42,6 +42,37 @@ public sealed class EmbyMultiServerCoordinator
         return profiles.FirstOrDefault(p => p.Enabled) ?? profiles.FirstOrDefault();
     }
 
+    public EmbyServerProfile? ResolveProfileForItem(string? itemPath, string? serverId = null)
+    {
+        var profiles = GetOrderedProfiles(includeDisabled: true);
+        if (!string.IsNullOrWhiteSpace(itemPath))
+        {
+            var normalizedPath = itemPath.Replace('\\', '/');
+            foreach (var profile in profiles)
+            {
+                if (profile.LibraryMode == ProfileLibraryMode.Dedicated)
+                {
+                    var marker = $"/profiles/{profile.GetProfileSlug()}/";
+                    if (normalizedPath.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return profile;
+                    }
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(serverId))
+        {
+            var byServer = profiles.FirstOrDefault(p => string.Equals(p.ServerId, serverId, StringComparison.OrdinalIgnoreCase));
+            if (byServer != null)
+            {
+                return byServer;
+            }
+        }
+
+        return profiles.FirstOrDefault(p => p.Enabled) ?? profiles.FirstOrDefault();
+    }
+
     public async Task<EmbyAvailabilityMatch> CheckAvailabilityAcrossServersAsync(
         string mediaType,
         string? tmdbId,
@@ -86,8 +117,8 @@ public sealed class EmbyMultiServerCoordinator
                     EmbyItemId = item.Id,
                     Title = item.Name,
                     Year = item.ProductionYear,
-                    EmbyWebUrl = $"{baseUrl}/web/index.html#!/item?id={item.Id}&serverId={effectiveSrvId}",
-                    DirectStreamUrl = client.GetDirectStreamUrl(baseUrl, item.Id, token)
+                    EmbyWebUrl = profile.GetWebItemUrl(item.Id, effectiveSrvId, baseUrl),
+                    DirectStreamUrl = client.GetDirectStreamUrl(baseUrl, item.Id, token, profile.GetEffectiveServerType())
                 };
             }
         }

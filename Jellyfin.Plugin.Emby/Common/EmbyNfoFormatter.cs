@@ -70,7 +70,7 @@ public static class EmbyNfoFormatter
         (overview.Contains("Federated via Emby", StringComparison.OrdinalIgnoreCase) ||
          overview.TrimStart().StartsWith("Streamed via ", StringComparison.OrdinalIgnoreCase));
 
-    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId)
+    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null)
     {
         var sb = new StringBuilder();
         var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
@@ -130,6 +130,10 @@ public static class EmbyNfoFormatter
         }
 
         sb.AppendLine("  <tag>Emby-Federated</tag>");
+        if (!string.IsNullOrWhiteSpace(remoteBadgeName))
+        {
+            sb.AppendLine($"  <tag>Remote Source: {WebUtility.HtmlEncode(remoteBadgeName.Trim())}</tag>");
+        }
         AppendCommonMetadataXml(sb, item, isSeries: false);
 
         var colName = !string.IsNullOrWhiteSpace(item.CollectionName)
@@ -148,7 +152,7 @@ public static class EmbyNfoFormatter
         return sb.ToString();
     }
 
-    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId)
+    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null)
     {
         var sb = new StringBuilder();
         var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
@@ -199,6 +203,10 @@ public static class EmbyNfoFormatter
 
         sb.AppendLine($"  <uniqueid type=\"EmbySeries\">{WebUtility.HtmlEncode(item.Id)}</uniqueid>");
         sb.AppendLine("  <tag>Emby-Federated</tag>");
+        if (!string.IsNullOrWhiteSpace(remoteBadgeName))
+        {
+            sb.AppendLine($"  <tag>Remote Source: {WebUtility.HtmlEncode(remoteBadgeName.Trim())}</tag>");
+        }
         AppendCommonMetadataXml(sb, item, isSeries: true);
         sb.AppendLine("</tvshow>");
         return sb.ToString();

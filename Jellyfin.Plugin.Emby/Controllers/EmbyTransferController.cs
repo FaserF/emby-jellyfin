@@ -53,6 +53,17 @@ public class EmbyTransferController : ControllerBase
             p.Name,
             p.Enabled,
             p.Priority,
+            ServerType = p.ServerType.ToString(),
+            DetectedServerType = p.DetectedServerType.ToString(),
+            EffectiveServerType = p.GetEffectiveServerType().ToString(),
+            LibraryMode = p.LibraryMode.ToString(),
+            BadgeName = p.GetEffectiveBadgeName(),
+            MoviesLibraryName = p.GetEffectiveMoviesLibraryName(),
+            SeriesLibraryName = p.GetEffectiveSeriesLibraryName(),
+            p.ReauthenticateIntervalDays,
+            p.IsOnline,
+            p.LastAuthUtc,
+            p.LastError,
             p.ServerUrl,
             p.Username,
             HasPassword = !string.IsNullOrWhiteSpace(p.Password),
@@ -133,6 +144,13 @@ public class EmbyTransferController : ControllerBase
                     Name = string.IsNullOrWhiteSpace(dto.Name) ? dto.ServerUrl.Trim() : dto.Name.Trim(),
                     Enabled = dto.Enabled,
                     Priority = dto.Priority,
+                    ServerType = dto.ServerType ?? prev?.ServerType ?? RemoteServerType.Auto,
+                    DetectedServerType = prev?.DetectedServerType ?? RemoteServerType.Auto,
+                    LibraryMode = dto.LibraryMode ?? prev?.LibraryMode ?? ProfileLibraryMode.Dedicated,
+                    BadgeName = dto.BadgeName ?? prev?.BadgeName ?? string.Empty,
+                    MoviesLibraryName = dto.MoviesLibraryName ?? prev?.MoviesLibraryName ?? string.Empty,
+                    SeriesLibraryName = dto.SeriesLibraryName ?? prev?.SeriesLibraryName ?? string.Empty,
+                    ReauthenticateIntervalDays = dto.ReauthenticateIntervalDays ?? prev?.ReauthenticateIntervalDays ?? 3,
                     ServerUrl = dto.ServerUrl.Trim().TrimEnd('/'),
                     Username = dto.Username ?? prev?.Username ?? string.Empty,
                     Password = !string.IsNullOrWhiteSpace(dto.Password) ? dto.Password : (prev?.Password ?? string.Empty),
@@ -146,6 +164,10 @@ public class EmbyTransferController : ControllerBase
                     ApiRequestDelayMs = dto.ApiRequestDelayMs > 0 ? dto.ApiRequestDelayMs : 50,
                     LastSyncUtc = prev?.LastSyncUtc,
                     LastSyncItemCount = prev?.LastSyncItemCount ?? 0,
+                    LastAuthUtc = prev?.LastAuthUtc,
+                    IsOnline = prev?.IsOnline ?? true,
+                    LastHealthCheckUtc = prev?.LastHealthCheckUtc,
+                    LastError = prev?.LastError ?? string.Empty,
                     UserAccounts = prev?.UserAccounts ?? new List<EmbyUserAccountEntry>()
                 });
             }
@@ -173,7 +195,7 @@ public class EmbyTransferController : ControllerBase
         }
 
         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
-        var auth = await client.AuthenticateByNameAsync(request.ServerUrl, request.Username, request.Password ?? string.Empty, cancellationToken).ConfigureAwait(false);
+        var auth = await client.AuthenticateByNameAsync(request.ServerUrl, request.Username, request.Password ?? string.Empty, RemoteServerType.Auto, cancellationToken).ConfigureAwait(false);
         if (auth == null || string.IsNullOrWhiteSpace(auth.AccessToken))
         {
             return Ok(new { Connected = false, Error = "Authentication failed." });
@@ -279,6 +301,12 @@ public class ServerProfileDto
     public bool EnablePlayheadSync { get; set; }
     public bool EnableFavoriteSync { get; set; }
     public int ApiRequestDelayMs { get; set; } = 50;
+    public RemoteServerType? ServerType { get; set; }
+    public ProfileLibraryMode? LibraryMode { get; set; }
+    public string? BadgeName { get; set; }
+    public string? MoviesLibraryName { get; set; }
+    public string? SeriesLibraryName { get; set; }
+    public int? ReauthenticateIntervalDays { get; set; }
 }
 
 public class TestServerProfileRequest

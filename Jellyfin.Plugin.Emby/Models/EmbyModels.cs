@@ -62,6 +62,12 @@ public class EmbyItemDto
     [JsonPropertyName("Type")]
     public string Type { get; set; } = string.Empty;
 
+    [JsonPropertyName("LocationType")]
+    public string? LocationType { get; set; }
+
+    [JsonPropertyName("IsPlaceHolder")]
+    public bool? IsPlaceHolder { get; set; }
+
     [JsonPropertyName("Overview")]
     public string? Overview { get; set; }
 
@@ -214,6 +220,12 @@ public class EmbyMediaStreamDto
 {
     [JsonPropertyName("Type")]
     public string Type { get; set; } = string.Empty;
+
+    [JsonPropertyName("LocationType")]
+    public string? LocationType { get; set; }
+
+    [JsonPropertyName("IsPlaceHolder")]
+    public bool? IsPlaceHolder { get; set; }
 
     [JsonPropertyName("Index")]
     public int Index { get; set; }
@@ -373,4 +385,63 @@ public class EmbyCollectionRefDto
     [JsonPropertyName("Id")]
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Id { get; set; }
+}
+
+public class PublicSystemInfoDto
+{
+    [JsonPropertyName("Id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("ServerName")]
+    public string ServerName { get; set; } = string.Empty;
+
+    [JsonPropertyName("Version")]
+    public string Version { get; set; } = string.Empty;
+
+    [JsonPropertyName("ProductName")]
+    public string ProductName { get; set; } = string.Empty;
+}
+
+public class QuickConnectResultDto
+{
+    [JsonPropertyName("Secret")]
+    public string Secret { get; set; } = string.Empty;
+
+    [JsonPropertyName("Code")]
+    public string Code { get; set; } = string.Empty;
+
+    [JsonPropertyName("Authenticated")]
+    public bool Authenticated { get; set; }
+}
+
+public static class EmbyItemDtoExtensions
+{
+    public static bool IsFederatedRemotePointer(this EmbyItemDto item)
+    {
+        if (item.Tags != null && item.Tags.Any(t =>
+                !string.IsNullOrWhiteSpace(t) &&
+                (t.StartsWith("Remote Source:", StringComparison.OrdinalIgnoreCase) ||
+                 t.Equals("Remote Library", StringComparison.OrdinalIgnoreCase) ||
+                 t.Equals("Emby Federation", StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool IsPlayableRemoteItem(this EmbyItemDto item)
+    {
+        if (item.IsPlaceHolder == true)
+        {
+            return false;
+        }
+
+        if (string.Equals(item.LocationType, "Virtual", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return !item.IsFederatedRemotePointer();
+    }
 }
