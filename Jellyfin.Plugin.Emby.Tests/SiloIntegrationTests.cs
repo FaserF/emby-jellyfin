@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Providers;
@@ -48,7 +49,7 @@ public class SiloIntegrationTests
         });
 
         using var client = new EmbyApiClient(new HttpClient(handler), NullLogger<EmbyApiClient>.Instance);
-        var (detected, info) = await client.DetectServerTypeAsync("https://silo.example.com");
+        var (detected, info) = await client.DetectServerTypeAsync("https://silo.example.com", TestContext.Current.CancellationToken);
 
         detected.Should().Be(RemoteServerType.Silo);
         info.Should().NotBeNull();
@@ -88,13 +89,13 @@ public class SiloIntegrationTests
         };
 
         using var client = new EmbyApiClient(new HttpClient(handler), NullLogger<EmbyApiClient>.Instance);
-        var items = await client.GetItemsForProfileAsync(profile, "Movie");
+        var items = await client.GetItemsForProfileAsync(profile, "Movie", cancellationToken: TestContext.Current.CancellationToken);
         items.Should().HaveCount(1);
         items[0].Id.Should().Be("movie-tmdb-584");
         items[0].GetProviderId("Tmdb").Should().Be("584");
         items[0].RemotePrimaryImageUrl.Should().Be("https://silo.example.com/api/v2/artwork/poster.webp");
 
-        var detail = await client.GetItemForProfileAsync(profile, "movie-tmdb-584");
+        var detail = await client.GetItemForProfileAsync(profile, "movie-tmdb-584", TestContext.Current.CancellationToken);
         detail.Should().NotBeNull();
         detail!.People.Should().ContainSingle(p => p.Name == "Paul Walker");
         detail.MediaSources.Should().ContainSingle(ms => ms.Id == "58319" && ms.Container == "mkv");
@@ -104,7 +105,7 @@ public class SiloIntegrationTests
         segments.Should().Contain(s => s.Type == MediaSegmentType.Intro);
         segments.Should().Contain(s => s.Type == MediaSegmentType.Outro);
 
-        var stream = await client.ResolveStreamTargetAsync(profile, "movie-tmdb-584", "58319");
+        var stream = await client.ResolveStreamTargetAsync(profile, "movie-tmdb-584", "58319", TestContext.Current.CancellationToken);
         stream.Should().NotBeNull();
         stream!.Value.Url.Should().Be("https://silo.example.com/api/v2/stream/sess-1");
         stream.Value.SiloProfileId.Should().Be("prof-1");
