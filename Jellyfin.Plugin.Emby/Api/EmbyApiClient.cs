@@ -955,7 +955,7 @@ public sealed class EmbyApiClient : IDisposable
 
         if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
         {
-            return await _silo.GetItemsAsync(profile, baseUrl, token, includeItemTypes, parentId, searchTerm, limit, cancellationToken).ConfigureAwait(false);
+            return new List<EmbyItemDto>();
         }
 
         try

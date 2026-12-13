@@ -434,9 +434,9 @@ public class EmbyStartupService : IHostedService
                 {
                     await client.SetPlayedStatusForProfileAsync(profile, embyId, true, CancellationToken.None).ConfigureAwait(false);
                 }
-                else if (e.PlaybackPositionTicks > 0)
+                else if (e.PlaybackPositionTicks.HasValue && e.PlaybackPositionTicks.Value > 0)
                 {
-                    await client.SyncProgressForProfileAsync(profile, embyId, e.PlaybackPositionTicks, e.Item.RunTimeTicks, CancellationToken.None).ConfigureAwait(false);
+                    await client.SyncProgressForProfileAsync(profile, embyId, e.PlaybackPositionTicks.Value, e.Item.RunTimeTicks, CancellationToken.None).ConfigureAwait(false);
                 }
 
                 return;
