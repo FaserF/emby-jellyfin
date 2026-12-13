@@ -93,6 +93,19 @@ public class UniversalJellyfinEmbyTests
         var movie = new EmbyItemDto { Id = "m1", Name = "Dune", ProductionYear = 2021 };
         var nfo = EmbyNfoFormatter.FormatMovieNfo(movie, "https://blessjelly.loclx.io", "srv1", "Blessed Media");
         nfo.Should().Contain("<tag>Remote Source: Blessed Media</tag>");
+
+        var ep = new EmbyItemDto
+        {
+            Id = "ep1",
+            Name = "Episode 10",
+            ParentIndexNumber = 1,
+            IndexNumber = 10,
+            Overview = "Created by FileFlows\nhttps://fileflows.com"
+        };
+        var epNfo = EmbyNfoFormatter.FormatEpisodeNfo(ep);
+        epNfo.Should().NotContain("FileFlows");
+        epNfo.Should().NotContain("<title>Episode 10</title>");
+        epNfo.Should().Contain("<lockdata>false</lockdata>");
     }
 
     [Fact]
