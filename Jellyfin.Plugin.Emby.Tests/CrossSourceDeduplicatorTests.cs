@@ -116,4 +116,53 @@ public class CrossSourceDeduplicatorTests : IDisposable
         Directory.Exists(blessedSeries).Should().BeFalse();
         Directory.Exists(hubSeries).Should().BeFalse();
     }
+
+    [Fact]
+    public void SanitizeOverviewHtml_StripsTagsAndConvertsBreaks()
+    {
+        var raw = "Hello<br><br><i>Note: early release.</i>&amp; more";
+        var cleaned = EmbyNfoFormatter.SanitizeOverviewHtml(raw);
+        cleaned.Should().NotContain("<br>");
+        cleaned.Should().NotContain("<i>");
+        cleaned.Should().Contain("Hello\n\nNote: early release.& more");
+    }
+
+    [Fact]
+    public void MatchesSeriesYearFilter_AllowsOngoingPre2010SeriesAndRejectsEndedPre2010()
+    {
+        var profile = new EmbyServerProfile { MinReleaseYear = 2010, IncludeUnknownYear = true };
+
+        var onePiece = new Jellyfin.Plugin.Emby.Models.EmbyItemDto { Name = "One Piece", ProductionYear = 1999, Status = "Continuing" };
+        profile.MatchesSeriesYearFilter(onePiece).Should().BeTrue();
+
+        var endedOld = new Jellyfin.Plugin.Emby.Models.EmbyItemDto { Name = "Old Show", ProductionYear = 2004, Status = "Ended" };
+        profile.MatchesSeriesYearFilter(endedOld).Should().BeFalse();
+
+        var newSeason = new Jellyfin.Plugin.Emby.Models.EmbyItemDto { Name = "Revived", ProductionYear = 2004, Status = "Ended" };
+        var eps = new[] { new Jellyfin.Plugin.Emby.Models.EmbyItemDto { ProductionYear = 2015 } };
+        profile.MatchesSeriesYearFilter(newSeason, eps).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ScoreDirectoryNfo_PrefersDualAudioAndHigherResolution()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "nfo_score_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var dualDir = Path.Combine(temp, "dual");
+            var jpDir = Path.Combine(temp, "jp");
+            Directory.CreateDirectory(dualDir);
+            Directory.CreateDirectory(jpDir);
+
+            File.WriteAllText(Path.Combine(dualDir, "movie.nfo"), "<movie><fileinfo><streamdetails><video><height>1080</height></video><audio><language>deu</language></audio><audio><language>eng</language></audio></streamdetails></fileinfo></movie>");
+            File.WriteAllText(Path.Combine(jpDir, "movie.nfo"), "<movie><fileinfo><streamdetails><video><height>720</height></video><audio><language>jpn</language></audio></streamdetails></fileinfo></movie>");
+
+            CrossSourceDeduplicator.ScoreDirectoryNfo(dualDir).Should().BeGreaterThan(CrossSourceDeduplicator.ScoreDirectoryNfo(jpDir));
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
 }

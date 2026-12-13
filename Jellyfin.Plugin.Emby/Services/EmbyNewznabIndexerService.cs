@@ -70,7 +70,7 @@ public class EmbyNewznabIndexerService
 
         var profiles = _coordinator.GetOrderedProfiles();
         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
-        var results = new List<(string ProfileId, string ProfileName, EmbyItemDto Item)>();
+        var results = new List<(int Priority, int Score, string ProfileId, string ProfileName, EmbyItemDto Item)>();
 
         foreach (var profile in profiles)
         {
@@ -99,17 +99,23 @@ public class EmbyNewznabIndexerService
                     continue;
                 }
 
-                results.Add((profile.Id, profile.Name, item));
+                results.Add((profile.Priority, ScoreRemoteItem(item), profile.Id, profile.Name, item));
             }
         }
+
+        var orderedResults = results
+            .OrderBy(r => r.Priority)
+            .ThenByDescending(r => r.Score)
+            .Take(50)
+            .ToList();
 
         var sb = new StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
         sb.AppendLine("<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:newznab=\"http://www.newznab.com/DTD/2010/feeds/attributes/\">");
         sb.AppendLine("  <channel>");
-        sb.AppendLine("    <title>Emby Federation Indexer</title>");
+        sb.AppendLine("    <title>Media Federation Indexer</title>");
 
-        foreach (var (profileId, profileName, item) in results.Take(50))
+        foreach (var (_, _, profileId, profileName, item) in orderedResults)
         {
             var idToken = $"{profileId}:{item.Id}";
             var releaseTitle = BuildReleaseTitle(item, profileName);
@@ -151,6 +157,35 @@ public class EmbyNewznabIndexerService
             """;
     }
 
+    public static int ScoreRemoteItem(EmbyItemDto item)
+    {
+        var streams = item.MediaSources?.FirstOrDefault()?.MediaStreams;
+        var hasDe = false;
+        var hasEn = false;
+        var maxHeight = 0;
+
+        if (streams != null)
+        {
+            foreach (var s in streams)
+            {
+                if (string.Equals(s.Type, "Audio", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(s.Language))
+                {
+                    var lang = s.Language.Trim().ToLowerInvariant();
+                    if (lang is "deu" or "ger" or "de") hasDe = true;
+                    if (lang is "eng" or "en") hasEn = true;
+                }
+                else if (string.Equals(s.Type, "Video", StringComparison.OrdinalIgnoreCase) && s.Height.HasValue)
+                {
+                    maxHeight = Math.Max(maxHeight, s.Height.Value);
+                }
+            }
+        }
+
+        var langScore = (hasDe && hasEn) ? 400 : hasDe ? 300 : hasEn ? 200 : 100;
+        var resScore = maxHeight >= 2100 ? 40 : maxHeight >= 1000 ? 30 : maxHeight >= 700 ? 20 : 10;
+        return langScore + resScore;
+    }
+
     private static string BuildReleaseTitle(EmbyItemDto item, string serverName)
     {
         var cleanTitle = item.Name.Replace(' ', '.');
@@ -158,7 +193,14 @@ public class EmbyNewznabIndexerService
         var se = string.Equals(item.Type, "Episode", StringComparison.OrdinalIgnoreCase)
             ? $".S{item.ParentIndexNumber ?? 1:D2}E{item.IndexNumber ?? 1:D2}"
             : string.Empty;
+        var streams = item.MediaSources?.FirstOrDefault()?.MediaStreams;
+        var maxHeight = streams?.Where(s => string.Equals(s.Type, "Video", StringComparison.OrdinalIgnoreCase) && s.Height.HasValue)
+            .Select(s => s.Height!.Value).DefaultIfEmpty(1080).Max() ?? 1080;
+        var resTag = maxHeight >= 2100 ? "2160p" : maxHeight >= 1000 ? "1080p" : "720p";
+        var hasDe = streams?.Any(s => string.Equals(s.Type, "Audio", StringComparison.OrdinalIgnoreCase) && (s.Language?.ToLowerInvariant() is "deu" or "ger" or "de")) ?? false;
+        var hasEn = streams?.Any(s => string.Equals(s.Type, "Audio", StringComparison.OrdinalIgnoreCase) && (s.Language?.ToLowerInvariant() is "eng" or "en")) ?? false;
+        var langTag = (hasDe && hasEn) ? "GERMAN.DL" : hasDe ? "GERMAN" : hasEn ? "ENGLISH" : "SUB";
         var tag = serverName.Replace(' ', '-');
-        return $"{cleanTitle}{year}{se}.1080p.WEB-DL.EmbyFed-{tag}";
+        return $"{cleanTitle}{year}{se}.{resTag}.{langTag}.WEB-DL.MediaFed-{tag}";
     }
 }

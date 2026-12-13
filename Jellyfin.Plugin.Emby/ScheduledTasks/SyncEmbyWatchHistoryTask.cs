@@ -34,10 +34,10 @@ public class SyncEmbyWatchHistoryTask : IScheduledTask
         _loggerFactory = loggerFactory;
     }
 
-    public string Name => "Sync Emby Watch Progress & Favorites to Jellyfin";
+    public string Name => "Sync Federated Watch Progress & Favorites to Jellyfin";
     public string Key => "SyncEmbyWatchHistoryTask";
-    public string Description => "Synchronizes watched status, playback resume positions, and favorites from the federated Emby server into Jellyfin user profiles.";
-    public string Category => "Emby Federation";
+    public string Description => "Synchronizes watched status, playback resume positions, and favorites from federated Emby, Jellyfin & Silo servers into Jellyfin user profiles.";
+    public string Category => "Media Federation";
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
     {

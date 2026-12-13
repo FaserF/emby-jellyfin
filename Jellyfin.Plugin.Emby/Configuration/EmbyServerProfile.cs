@@ -192,6 +192,40 @@ public class EmbyServerProfile
         return productionYear.Value > MinReleaseYear;
     }
 
+    public bool MatchesSeriesYearFilter(Models.EmbyItemDto series, IEnumerable<Models.EmbyItemDto>? seriesEpisodes = null)
+    {
+        if (MinReleaseYear <= 0)
+        {
+            return true;
+        }
+
+        var seriesYear = series.ProductionYear ?? series.PremiereDate?.Year;
+        if (seriesYear is > 0 && seriesYear.Value > MinReleaseYear)
+        {
+            return true;
+        }
+
+        if (string.Equals(series.Status, "Continuing", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(series.Status, "Ongoing", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (seriesEpisodes != null)
+        {
+            foreach (var ep in seriesEpisodes)
+            {
+                var epYear = ep.PremiereDate?.Year ?? ep.ProductionYear;
+                if (epYear is > 0 && epYear.Value > MinReleaseYear)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return (!seriesYear.HasValue || seriesYear.Value <= 0) && IncludeUnknownYear;
+    }
+
     public EmbyUserAccountEntry? GetAccountForUser(string? usernameOrId, bool allowPublicFallback)
     {
         var normalized = PluginConfiguration.NormalizeId(usernameOrId);

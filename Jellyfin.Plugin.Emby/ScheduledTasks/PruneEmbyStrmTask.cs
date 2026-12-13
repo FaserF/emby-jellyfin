@@ -20,10 +20,10 @@ public sealed class PruneEmbyStrmTask : IScheduledTask
         _logger = logger;
     }
 
-    public string Name => "Prune Legacy Emby .strm & .nfo Files";
+    public string Name => "Prune Legacy Federated .strm & .nfo Files";
     public string Key => "PruneEmbyStrmTask";
-    public string Description => "Deletes legacy .strm/.nfo mirror files under StrmLibraryPath (/data/emby) after switching to Virtual Mode.";
-    public string Category => "Emby Federation";
+    public string Description => "Deletes legacy federated .strm/.nfo mirror files under StrmLibraryPath (/data/emby) after switching to Virtual Mode.";
+    public string Category => "Media Federation";
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 

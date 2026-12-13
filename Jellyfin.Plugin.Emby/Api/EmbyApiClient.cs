@@ -38,14 +38,20 @@ public sealed class EmbyApiClient : IDisposable
 
     private static PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
-    private void PrepareHeaders(HttpRequestMessage req, string? token = null)
+    private void PrepareHeaders(HttpRequestMessage req, string? token = null, EmbyServerProfile? profile = null)
     {
         var ua = !string.IsNullOrWhiteSpace(Config.UserAgent)
             ? Config.UserAgent
-            : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+            : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
-        const string authHeader = "MediaBrowser Client=\"Jellyfin Web\", Device=\"JellyfinFederation\", DeviceId=\"jellyfin-plugin-emby\", Version=\"10.10.0\"";
+        var targetType = profile?.GetEffectiveServerType() ?? GetLegacyServerType();
+        var clientName = targetType == RemoteServerType.Emby ? "Emby Web" : "Jellyfin Web";
+        var clientVersion = targetType == RemoteServerType.Emby ? "4.8.10.0" : "10.10.3";
+        var deviceId = BuildStableDeviceId(profile?.Id ?? "default");
+
+        var authHeader = $"MediaBrowser Client=\"{clientName}\", Device=\"Chrome Windows\", DeviceId=\"{deviceId}\", Version=\"{clientVersion}\"";
         req.Headers.TryAddWithoutValidation("User-Agent", ua);
+        req.Headers.TryAddWithoutValidation("Accept", "application/json");
         req.Headers.TryAddWithoutValidation("X-Emby-Authorization", authHeader);
         req.Headers.TryAddWithoutValidation("Authorization", string.IsNullOrWhiteSpace(token) ? authHeader : $"{authHeader}, Token=\"{token}\"");
 
@@ -53,6 +59,24 @@ public sealed class EmbyApiClient : IDisposable
         {
             req.Headers.TryAddWithoutValidation("X-Emby-Token", token);
         }
+    }
+
+    private static string BuildStableDeviceId(string seed)
+    {
+        var bytes = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"media-client:{seed}"));
+        return Convert.ToHexString(bytes.AsSpan(0, 16)).ToLowerInvariant();
+    }
+
+    public static Task DelayWithJitterAsync(int baseDelayMs, CancellationToken cancellationToken = default)
+    {
+        if (baseDelayMs <= 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        var min = Math.Max(25, (int)(baseDelayMs * 0.6));
+        var max = Math.Max(min + 1, (int)(baseDelayMs * 1.5));
+        return Task.Delay(Random.Shared.Next(min, max), cancellationToken);
     }
 
     public async Task<(RemoteServerType ServerType, PublicSystemInfoDto? Info)> DetectServerTypeAsync(
@@ -614,52 +638,94 @@ public sealed class EmbyApiClient : IDisposable
         var effectiveFields = !string.IsNullOrWhiteSpace(fields)
             ? fields
             : "ProviderIds,ProductionYear,PremiereDate,Overview,Genres,CommunityRating,CriticRating,OfficialRating,CustomRating,RunTimeTicks,MediaSources,MediaStreams,SeriesName,SeriesId,ParentIndexNumber,IndexNumber,UserData,People,Studios,Tags,Taglines,Chapters,OriginalTitle,SortName,Status,AirDays,AirTime,DateCreated,Collections,CollectionName";
-        var sb = new StringBuilder($"{baseUrl}{prefix}/Users/{Uri.EscapeDataString(uid)}/Items?Recursive=true&Fields={effectiveFields}");
 
-        if (minDateLastSaved.HasValue) sb.Append($"&MinDateLastSaved={Uri.EscapeDataString(minDateLastSaved.Value.ToString("o"))}");
-        if (!string.IsNullOrWhiteSpace(includeItemTypes)) sb.Append($"&IncludeItemTypes={Uri.EscapeDataString(includeItemTypes)}");
-        if (!string.IsNullOrWhiteSpace(parentId)) sb.Append($"&ParentId={Uri.EscapeDataString(parentId)}");
-        if (!string.IsNullOrWhiteSpace(searchTerm)) sb.Append($"&SearchTerm={Uri.EscapeDataString(searchTerm)}");
-        if (limit.HasValue && limit.Value > 0) sb.Append($"&Limit={limit.Value}");
-        if (!string.IsNullOrWhiteSpace(sortBy)) sb.Append($"&SortBy={Uri.EscapeDataString(sortBy)}");
-        if (!string.IsNullOrWhiteSpace(sortOrder)) sb.Append($"&SortOrder={Uri.EscapeDataString(sortOrder)}");
-        if (!string.IsNullOrWhiteSpace(filters)) sb.Append($"&Filters={Uri.EscapeDataString(filters)}");
+        var allItems = new List<EmbyItemDto>();
+        var pageSize = limit.HasValue && limit.Value > 0 ? Math.Min(limit.Value, 200) : 200;
+        var startIndex = 0;
+        var activeToken = token;
+        var delayMs = Config.ApiRequestDelayMs > 0 ? Config.ApiRequestDelayMs : 350;
 
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, sb.ToString());
-            PrepareHeaders(req, token);
-            using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
-            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            while (true)
             {
-                var newToken = await refreshTokenOnUnauthorized().ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(newToken))
+                cancellationToken.ThrowIfCancellationRequested();
+                var sb = new StringBuilder($"{baseUrl}{prefix}/Users/{Uri.EscapeDataString(uid)}/Items?Recursive=true&Fields={effectiveFields}&StartIndex={startIndex}&Limit={pageSize}");
+                if (minDateLastSaved.HasValue) sb.Append($"&MinDateLastSaved={Uri.EscapeDataString(minDateLastSaved.Value.ToString("o"))}");
+                if (!string.IsNullOrWhiteSpace(includeItemTypes)) sb.Append($"&IncludeItemTypes={Uri.EscapeDataString(includeItemTypes)}");
+                if (!string.IsNullOrWhiteSpace(parentId)) sb.Append($"&ParentId={Uri.EscapeDataString(parentId)}");
+                if (!string.IsNullOrWhiteSpace(searchTerm)) sb.Append($"&SearchTerm={Uri.EscapeDataString(searchTerm)}");
+                if (!string.IsNullOrWhiteSpace(sortBy)) sb.Append($"&SortBy={Uri.EscapeDataString(sortBy)}");
+                if (!string.IsNullOrWhiteSpace(sortOrder)) sb.Append($"&SortOrder={Uri.EscapeDataString(sortOrder)}");
+                if (!string.IsNullOrWhiteSpace(filters)) sb.Append($"&Filters={Uri.EscapeDataString(filters)}");
+
+                using var req = new HttpRequestMessage(HttpMethod.Get, sb.ToString());
+                PrepareHeaders(req, activeToken);
+                using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+                HttpResponseMessage activeResp = resp;
+                HttpResponseMessage? retryResp = null;
+
+                if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
-                    using var req2 = new HttpRequestMessage(HttpMethod.Get, sb.ToString());
-                    PrepareHeaders(req2, newToken);
-                    using var resp2 = await _httpClient.SendAsync(req2, cancellationToken).ConfigureAwait(false);
-                    if (resp2.IsSuccessStatusCode)
+                    var newToken = await refreshTokenOnUnauthorized().ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(newToken))
                     {
-                        var json2 = await resp2.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                        return JsonSerializer.Deserialize<EmbyItemsEnvelope>(json2, JsonOpts)?.Items ?? new List<EmbyItemDto>();
+                        break;
                     }
+
+                    activeToken = newToken;
+                    using var req2 = new HttpRequestMessage(HttpMethod.Get, sb.ToString());
+                    PrepareHeaders(req2, activeToken);
+                    retryResp = await _httpClient.SendAsync(req2, cancellationToken).ConfigureAwait(false);
+                    activeResp = retryResp;
                 }
 
-                return new List<EmbyItemDto>();
+                try
+                {
+                    if (!activeResp.IsSuccessStatusCode)
+                    {
+                        break;
+                    }
+
+                    var json = await activeResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    var envelope = JsonSerializer.Deserialize<EmbyItemsEnvelope>(json, JsonOpts);
+                    var batch = envelope?.Items ?? new List<EmbyItemDto>();
+                    if (batch.Count == 0)
+                    {
+                        break;
+                    }
+
+                    allItems.AddRange(batch);
+                    if (limit.HasValue && limit.Value > 0 && allItems.Count >= limit.Value)
+                    {
+                        if (allItems.Count > limit.Value)
+                        {
+                            allItems.RemoveRange(limit.Value, allItems.Count - limit.Value);
+                        }
+                        break;
+                    }
+
+                    startIndex += batch.Count;
+                    var total = envelope?.TotalRecordCount ?? 0;
+                    if (batch.Count < pageSize || (total > 0 && startIndex >= total))
+                    {
+                        break;
+                    }
+
+                    await DelayWithJitterAsync(delayMs, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    retryResp?.Dispose();
+                }
             }
 
-            if (!resp.IsSuccessStatusCode)
-            {
-                return new List<EmbyItemDto>();
-            }
-
-            var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.Deserialize<EmbyItemsEnvelope>(json, JsonOpts)?.Items ?? new List<EmbyItemDto>();
+            return allItems;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed fetching remote items ({Types}) from {Url}", includeItemTypes, baseUrl);
-            return new List<EmbyItemDto>();
+            return allItems;
         }
     }
 

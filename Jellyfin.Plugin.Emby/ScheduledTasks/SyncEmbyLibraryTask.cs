@@ -50,10 +50,10 @@ public class SyncEmbyLibraryTask : IScheduledTask
         _transferService = transferService;
     }
 
-    public string Name => "Sync Federated Emby Library to Jellyfin (.strm & .nfo)";
+    public string Name => "Sync Federated Media Libraries to Jellyfin (.strm & .nfo)";
     public string Key => "SyncEmbyLibraryTask";
-    public string Description => "Synchronizes Movies, Series, Seasons, and Episodes from the configured Emby server into lightweight .strm and .nfo pointers with smart local merging (Prio 1 Local, Prio 2 Stream).";
-    public string Category => "Emby Federation";
+    public string Description => "Synchronizes Movies, Series, Seasons, and Episodes from configured Emby, Jellyfin, and Silo servers into lightweight .strm and .nfo pointers with priority-aware merging.";
+    public string Category => "Media Federation";
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
     {
@@ -313,22 +313,23 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 : await client.GetItemsAsync("Series", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (config.ApiRequestDelayMs > 0)
             {
-                await Task.Delay(config.ApiRequestDelayMs, cancellationToken).ConfigureAwait(false);
+                await EmbyApiClient.DelayWithJitterAsync(config.ApiRequestDelayMs, cancellationToken).ConfigureAwait(false);
             }
             var episodes = profile != null
                 ? await client.GetItemsForProfileAsync(profile, "Episode", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false)
                 : await client.GetItemsAsync("Episode", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (config.ApiRequestDelayMs > 0)
             {
-                await Task.Delay(config.ApiRequestDelayMs, cancellationToken).ConfigureAwait(false);
+                await EmbyApiClient.DelayWithJitterAsync(config.ApiRequestDelayMs, cancellationToken).ConfigureAwait(false);
             }
             progress?.Report(80);
 
-            var playableSeriesIds = episodes
+            var episodesBySeriesId = episodes
                 .Where(ep => !string.IsNullOrWhiteSpace(ep.SeriesId) && ep.IsPlayableRemoteItem())
-                .Select(ep => ep.SeriesId!)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                .GroupBy(ep => ep.SeriesId!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
             var repeatingEpisodePlots = EmbyNfoFormatter.DetectRepeatingBoilerplateOverviews(episodes, minOccurrences: 3);
+            var repeatingSeriesPlots = EmbyNfoFormatter.DetectRepeatingBoilerplateOverviews(seriesList, minOccurrences: 3);
 
             var seriesMap = new Dictionary<string, (string Path, bool IsMerged, HashSet<(int, int)> LocalVideos)>(StringComparer.OrdinalIgnoreCase);
             var activeSeriesDirs = new HashSet<string>(StringComparer.Ordinal);
@@ -341,11 +342,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
             foreach (var s in seriesList)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || !playableSeriesIds.Contains(s.Id) || (profile != null && !profile.MatchesYearFilter(s.ProductionYear)))
-                {
-                    continue;
-                }
-                if (shouldCrossProfileDedupe && !TryMarkExternalId(seenExternalIds!, "series", s))
+                episodesBySeriesId.TryGetValue(s.Id ?? string.Empty, out var sEpisodes);
+                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && !profile.MatchesSeriesYearFilter(s, sEpisodes)))
                 {
                     continue;
                 }
@@ -640,18 +638,20 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var apiKey = config.SeerrApiKey.Trim();
             var enabledNewLibs = false;
 
-            using (var getLibsReq = new HttpRequestMessage(HttpMethod.Get, $"{seerrBase}/api/v1/settings/jellyfin/library"))
+            using (var syncLibsReq = new HttpRequestMessage(HttpMethod.Post, $"{seerrBase}/api/v1/settings/jellyfin/library/sync"))
             {
-                getLibsReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-                using var libsResp = await http.SendAsync(getLibsReq, cancellationToken).ConfigureAwait(false);
-                if (libsResp.IsSuccessStatusCode)
+                syncLibsReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
+                using var syncResp = await http.SendAsync(syncLibsReq, cancellationToken).ConfigureAwait(false);
+                if (syncResp.IsSuccessStatusCode)
                 {
-                    var libsJson = await libsResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    var libsJson = await syncResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     using var doc = System.Text.Json.JsonDocument.Parse(libsJson);
                     var desiredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                     {
                         !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)",
-                        !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)"
+                        !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)",
+                        "Dexter",
+                        "AnimeKai"
                     };
                     foreach (var p in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
                     {
@@ -659,7 +659,6 @@ public class SyncEmbyLibraryTask : IScheduledTask
                         desiredNames.Add(p.GetEffectiveSeriesLibraryName());
                     }
 
-                    var enableIds = new List<string>();
                     if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
                     {
                         foreach (var lib in doc.RootElement.EnumerateArray())
@@ -667,20 +666,21 @@ public class SyncEmbyLibraryTask : IScheduledTask
                             var id = lib.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
                             var name = lib.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
                             var isEnabled = lib.TryGetProperty("enabled", out var enEl) && enEl.ValueKind == System.Text.Json.JsonValueKind.True;
-                            if (!string.IsNullOrWhiteSpace(id) && (isEnabled || (!string.IsNullOrWhiteSpace(name) && desiredNames.Contains(name))))
+                            if (!string.IsNullOrWhiteSpace(id) && !isEnabled && !string.IsNullOrWhiteSpace(name) && desiredNames.Contains(name))
                             {
-                                enableIds.Add(id);
-                                if (!isEnabled) enabledNewLibs = true;
+                                using var enableReq = new HttpRequestMessage(HttpMethod.Put, $"{seerrBase}/api/v1/settings/jellyfin/library/{Uri.EscapeDataString(id)}")
+                                {
+                                    Content = new StringContent("{\"enabled\":true}", Encoding.UTF8, "application/json")
+                                };
+                                enableReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
+                                using var enableResp = await http.SendAsync(enableReq, cancellationToken).ConfigureAwait(false);
+                                if (enableResp.IsSuccessStatusCode)
+                                {
+                                    enabledNewLibs = true;
+                                    logger.LogInformation("Enabled Jellyfin library '{Name}' in Seerr", name);
+                                }
                             }
                         }
-                    }
-
-                    if (enabledNewLibs && enableIds.Count > 0)
-                    {
-                        using var enableReq = new HttpRequestMessage(HttpMethod.Get, $"{seerrBase}/api/v1/settings/jellyfin/library?enable={Uri.EscapeDataString(string.Join(",", enableIds))}");
-                        enableReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-                        using var enableResp = await http.SendAsync(enableReq, cancellationToken).ConfigureAwait(false);
-                        logger.LogInformation("Enabled {Count} Jellyfin libraries (including federated Emby/Jellyfin) in Seerr (HTTP {Status})", enableIds.Count, (int)enableResp.StatusCode);
                     }
                 }
             }

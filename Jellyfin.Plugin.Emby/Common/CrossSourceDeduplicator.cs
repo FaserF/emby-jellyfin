@@ -111,7 +111,7 @@ public static class CrossSourceDeduplicator
 
     private static (int RemovedMovies, int RemovedDirs) DeduplicateMovies(List<SourceTier> tiers, ILogger? logger)
     {
-        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenMovies = new Dictionary<string, (string Dir, SourceTier Tier, int Score)>(StringComparer.OrdinalIgnoreCase);
         var removedMovies = 0;
         var removedDirs = 0;
 
@@ -134,32 +134,94 @@ public static class CrossSourceDeduplicator
                 }
 
                 var keys = ExtractIdentityKeys(Path.GetFileName(dir), isMovie: true);
-                var isDuplicate = keys.Any(seenKeys.Contains);
-
-                if (isDuplicate && !tier.IsReadOnly && hasStrm && !hasRealVideo)
+                var score = ScoreDirectoryNfo(dir);
+                (string Dir, SourceTier Tier, int Score)? existing = null;
+                foreach (var k in keys)
                 {
-                    try
+                    if (seenMovies.TryGetValue(k, out var hit))
                     {
-                        Directory.Delete(dir, recursive: true);
-                        removedMovies++;
-                        removedDirs++;
-                        logger?.LogInformation("Dedup: removed lower-priority movie '{Dir}' in {Tier}", Path.GetFileName(dir), tier.Name);
+                        existing = hit;
+                        break;
                     }
-                    catch (Exception ex)
+                }
+
+                if (existing.HasValue)
+                {
+                    if (existing.Value.Tier.Priority == tier.Priority &&
+                        !existing.Value.Tier.IsReadOnly &&
+                        score > existing.Value.Score &&
+                        Directory.Exists(existing.Value.Dir))
                     {
-                        logger?.LogDebug(ex, "Could not delete duplicate movie dir {Dir}", dir);
+                        try
+                        {
+                            Directory.Delete(existing.Value.Dir, recursive: true);
+                            removedMovies++;
+                            removedDirs++;
+                            logger?.LogInformation("Dedup: replaced lower-quality/language same-tier movie '{OldDir}' with '{NewDir}' in {Tier}", Path.GetFileName(existing.Value.Dir), Path.GetFileName(dir), tier.Name);
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.LogDebug(ex, "Could not delete replaced movie dir {Dir}", existing.Value.Dir);
+                        }
                     }
-                    continue;
+                    else if (!tier.IsReadOnly && hasStrm && !hasRealVideo)
+                    {
+                        try
+                        {
+                            Directory.Delete(dir, recursive: true);
+                            removedMovies++;
+                            removedDirs++;
+                            logger?.LogInformation("Dedup: removed lower-priority movie '{Dir}' in {Tier}", Path.GetFileName(dir), tier.Name);
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.LogDebug(ex, "Could not delete duplicate movie dir {Dir}", dir);
+                        }
+                        continue;
+                    }
                 }
 
                 foreach (var k in keys)
                 {
-                    seenKeys.Add(k);
+                    seenMovies[k] = (dir, tier, score);
                 }
             }
         }
 
         return (removedMovies, removedDirs);
+    }
+
+    public static int ScoreDirectoryNfo(string dirOrFile)
+    {
+        try
+        {
+            var nfoPath = Directory.Exists(dirOrFile)
+                ? Directory.EnumerateFiles(dirOrFile, "*.nfo", SearchOption.TopDirectoryOnly).FirstOrDefault()
+                : (File.Exists(Path.ChangeExtension(dirOrFile, ".nfo")) ? Path.ChangeExtension(dirOrFile, ".nfo") : null);
+
+            if (string.IsNullOrWhiteSpace(nfoPath) || !File.Exists(nfoPath))
+            {
+                return 0;
+            }
+
+            var xml = File.ReadAllText(nfoPath);
+            var hasDe = Regex.IsMatch(xml, @"<language>\s*(?:deu|ger|de)\s*</language>", RegexOptions.IgnoreCase);
+            var hasEn = Regex.IsMatch(xml, @"<language>\s*(?:eng|en)\s*</language>", RegexOptions.IgnoreCase);
+            var langScore = (hasDe && hasEn) ? 400 : hasDe ? 300 : hasEn ? 200 : 100;
+
+            var resScore = 0;
+            var heightMatch = Regex.Match(xml, @"<height>\s*(\d+)\s*</height>", RegexOptions.IgnoreCase);
+            if (heightMatch.Success && int.TryParse(heightMatch.Groups[1].Value, out var h))
+            {
+                resScore = h >= 2100 ? 40 : h >= 1000 ? 30 : h >= 700 ? 20 : 10;
+            }
+
+            return langScore + resScore;
+        }
+        catch
+        {
+            return 0;
+        }
     }
 
     private static (int RemovedEpisodes, int MergedEpisodes, int RemovedDirs) DeduplicateAndMergeSeries(List<SourceTier> tiers, ILogger? logger)
@@ -207,6 +269,23 @@ public static class CrossSourceDeduplicator
 
                 if (master == null)
                 {
+                    // Auto-remove [AnimeKai-Fill] if a non-fill file for the same SxxExx exists in this master folder
+                    if (!tier.IsReadOnly)
+                    {
+                        foreach (var (epKey, files) in episodes)
+                        {
+                            var hasPrimary = files.Any(f => !f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase) && !f.Contains("[AnimeKai-EN-Dub]", StringComparison.OrdinalIgnoreCase));
+                            if (hasPrimary)
+                            {
+                                foreach (var fillFile in files.Where(f => f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase)).ToList())
+                                {
+                                    DeleteStrmAndNfo(fillFile, logger);
+                                    removedEps++;
+                                }
+                            }
+                        }
+                    }
+
                     master = new SeriesMaster(dir, tier, episodes.Keys.ToHashSet());
                     foreach (var k in keys)
                     {
