@@ -323,13 +323,18 @@ public class SyncEmbyLibraryTask : IScheduledTask
             }
             progress?.Report(80);
 
+            var playableSeriesIds = episodes
+                .Where(ep => !string.IsNullOrWhiteSpace(ep.SeriesId) && ep.IsPlayableRemoteItem())
+                .Select(ep => ep.SeriesId!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             var seriesMap = new Dictionary<string, (string Path, bool IsMerged, HashSet<(int, int)> LocalVideos)>(StringComparer.OrdinalIgnoreCase);
             var activeSeriesDirs = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var s in seriesList)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem())
+                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || !playableSeriesIds.Contains(s.Id))
                 {
                     continue;
                 }

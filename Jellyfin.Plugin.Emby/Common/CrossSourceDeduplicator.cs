@@ -188,6 +188,11 @@ public static class CrossSourceDeduplicator
                 var episodes = IndexEpisodes(dir, tier.IsReadOnly);
                 if (episodes.Count == 0)
                 {
+                    if (!tier.IsReadOnly && DeleteIfEmptySeriesDir(dir))
+                    {
+                        removedDirs++;
+                        logger?.LogInformation("Dedup: removed empty 0-episode series '{Dir}' in {Tier}", dirName, tier.Name);
+                    }
                     continue;
                 }
 
