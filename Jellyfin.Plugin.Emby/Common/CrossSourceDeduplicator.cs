@@ -1,0 +1,368 @@
+using System.Text.RegularExpressions;
+using Jellyfin.Plugin.Emby.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.Emby.Common;
+
+/// <summary>
+/// Priority-aware cross-source deduplicator and partial-series merger across:
+/// 1. Local real video files (highest priority, never deleted)
+/// 2. Remote server profiles ordered by Priority (e.g. Primary Emby = 10, Blessed Media = 20)
+/// 3. StreamHub (.strm) libraries (lowest priority, cleaned up when covered by higher-priority sources)
+/// </summary>
+public static class CrossSourceDeduplicator
+{
+    private static readonly Regex TmdbTagRegex = new(@"\[tmdbid-(\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex TvdbTagRegex = new(@"\[tvdbid-(\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ImdbTagRegex = new(@"\[imdbid-(tt\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex SeasonEpRegex = new(@"S(\d{1,3})E(\d{1,4})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex BracketTagRegex = new(@"\s*\[[^\]]+\]", RegexOptions.Compiled);
+    private static readonly Regex YearSuffixRegex = new(@"\s*\((\d{4})\)\s*$", RegexOptions.Compiled);
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".webm", ".wmv"
+    };
+
+    public sealed record DedupSummary(int RemovedMovies, int RemovedEpisodes, int MergedEpisodes, int RemovedEmptyDirs);
+
+    public sealed record SourceTier(string Name, int Priority, string MoviesDir, string TvDir, bool IsReadOnly);
+
+    public static DedupSummary Run(
+        PluginConfiguration config,
+        IReadOnlyList<EmbyServerProfile> orderedProfiles,
+        IReadOnlyList<string> localMovieRoots,
+        IReadOnlyList<string> localTvRoots,
+        ILogger? logger = null)
+    {
+        var tiers = BuildTiers(config, orderedProfiles, localMovieRoots, localTvRoots);
+        if (tiers.Count < 2)
+        {
+            return new DedupSummary(0, 0, 0, 0);
+        }
+
+        var (removedMovies, removedMovieDirs) = DeduplicateMovies(tiers, logger);
+        var (removedEps, mergedEps, removedTvDirs) = DeduplicateAndMergeSeries(tiers, logger);
+        var summary = new DedupSummary(removedMovies, removedEps, mergedEps, removedMovieDirs + removedTvDirs);
+
+        if (summary.RemovedMovies > 0 || summary.RemovedEpisodes > 0 || summary.MergedEpisodes > 0)
+        {
+            logger?.LogInformation(
+                "CrossSourceDeduplicator: removed {Movies} duplicate movies, {Eps} duplicate episodes, merged {Merged} partial-series episodes, cleaned {Dirs} empty dirs.",
+                summary.RemovedMovies, summary.RemovedEpisodes, summary.MergedEpisodes, summary.RemovedEmptyDirs);
+        }
+
+        return summary;
+    }
+
+    private static List<SourceTier> BuildTiers(
+        PluginConfiguration config,
+        IReadOnlyList<EmbyServerProfile> orderedProfiles,
+        IReadOnlyList<string> localMovieRoots,
+        IReadOnlyList<string> localTvRoots)
+    {
+        var tiers = new List<SourceTier>();
+        var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
+        var streamHubRoot = !string.IsNullOrWhiteSpace(config.StreamHubRootPath) ? config.StreamHubRootPath.Trim() : "/data/animekai";
+
+        // Tier 0: Local real video files (never deleted)
+        var maxLocal = Math.Max(localMovieRoots.Count, localTvRoots.Count);
+        for (var i = 0; i < maxLocal; i++)
+        {
+            var mDir = i < localMovieRoots.Count ? localMovieRoots[i] : string.Empty;
+            var tDir = i < localTvRoots.Count ? localTvRoots[i] : string.Empty;
+            if (IsStreamHubPath(mDir, streamHubRoot) || IsStreamHubPath(tDir, streamHubRoot))
+            {
+                continue;
+            }
+            tiers.Add(new SourceTier($"Local-{i}", 0, mDir, tDir, IsReadOnly: true));
+        }
+
+        // Tier 1..N: Ordered server profiles (lower Priority value = higher priority)
+        foreach (var profile in orderedProfiles.Where(p => p.Enabled && p.EnableLibraryFederation))
+        {
+            var (mDir, tDir) = profile.GetStorageDirectories(rootDir);
+            tiers.Add(new SourceTier(profile.Name, Math.Max(1, profile.Priority), mDir, tDir, IsReadOnly: false));
+        }
+
+        // Lowest Tier: StreamHub (.strm)
+        if (!string.IsNullOrWhiteSpace(streamHubRoot))
+        {
+            tiers.Add(new SourceTier(
+                "StreamHub",
+                int.MaxValue,
+                Path.Combine(streamHubRoot, "movies"),
+                Path.Combine(streamHubRoot, "tv"),
+                IsReadOnly: false));
+        }
+
+        return tiers.OrderBy(t => t.Priority).ToList();
+    }
+
+    private static bool IsStreamHubPath(string path, string streamHubRoot)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(streamHubRoot))
+        {
+            return false;
+        }
+        var normPath = path.Replace('\\', '/').TrimEnd('/');
+        var normHub = streamHubRoot.Replace('\\', '/').TrimEnd('/');
+        return normPath.StartsWith(normHub, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static (int RemovedMovies, int RemovedDirs) DeduplicateMovies(List<SourceTier> tiers, ILogger? logger)
+    {
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var removedMovies = 0;
+        var removedDirs = 0;
+
+        foreach (var tier in tiers)
+        {
+            if (string.IsNullOrWhiteSpace(tier.MoviesDir) || !Directory.Exists(tier.MoviesDir))
+            {
+                continue;
+            }
+
+            foreach (var dir in Directory.GetDirectories(tier.MoviesDir))
+            {
+                var hasStrm = Directory.EnumerateFiles(dir, "*.strm", SearchOption.TopDirectoryOnly).Any();
+                var hasRealVideo = Directory.EnumerateFiles(dir, "*.*", SearchOption.TopDirectoryOnly)
+                    .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
+
+                if (!hasStrm && !hasRealVideo)
+                {
+                    continue;
+                }
+
+                var keys = ExtractIdentityKeys(Path.GetFileName(dir), isMovie: true);
+                var isDuplicate = keys.Any(seenKeys.Contains);
+
+                if (isDuplicate && !tier.IsReadOnly && hasStrm && !hasRealVideo)
+                {
+                    try
+                    {
+                        Directory.Delete(dir, recursive: true);
+                        removedMovies++;
+                        removedDirs++;
+                        logger?.LogInformation("Dedup: removed lower-priority movie '{Dir}' in {Tier}", Path.GetFileName(dir), tier.Name);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger?.LogDebug(ex, "Could not delete duplicate movie dir {Dir}", dir);
+                    }
+                    continue;
+                }
+
+                foreach (var k in keys)
+                {
+                    seenKeys.Add(k);
+                }
+            }
+        }
+
+        return (removedMovies, removedDirs);
+    }
+
+    private static (int RemovedEpisodes, int MergedEpisodes, int RemovedDirs) DeduplicateAndMergeSeries(List<SourceTier> tiers, ILogger? logger)
+    {
+        var seriesRegistry = new Dictionary<string, SeriesMaster>(StringComparer.OrdinalIgnoreCase);
+        var removedEps = 0;
+        var mergedEps = 0;
+        var removedDirs = 0;
+
+        foreach (var tier in tiers)
+        {
+            if (string.IsNullOrWhiteSpace(tier.TvDir) || !Directory.Exists(tier.TvDir))
+            {
+                continue;
+            }
+
+            foreach (var dir in Directory.GetDirectories(tier.TvDir))
+            {
+                var dirName = Path.GetFileName(dir);
+                var keys = ExtractIdentityKeys(dirName, isMovie: false);
+                if (keys.Count == 0)
+                {
+                    continue;
+                }
+
+                var episodes = IndexEpisodes(dir, tier.IsReadOnly);
+                if (episodes.Count == 0)
+                {
+                    continue;
+                }
+
+                SeriesMaster? master = null;
+                foreach (var k in keys)
+                {
+                    if (seriesRegistry.TryGetValue(k, out master))
+                    {
+                        break;
+                    }
+                }
+
+                if (master == null)
+                {
+                    master = new SeriesMaster(dir, tier, episodes.Keys.ToHashSet());
+                    foreach (var k in keys)
+                    {
+                        seriesRegistry[k] = master;
+                    }
+                    continue;
+                }
+
+                // Master already exists in a higher-priority tier -> deduplicate & merge missing episodes
+                if (tier.IsReadOnly)
+                {
+                    foreach (var epKey in episodes.Keys)
+                    {
+                        master.Episodes.Add(epKey);
+                    }
+                    continue;
+                }
+
+                foreach (var (epKey, strmFiles) in episodes)
+                {
+                    if (master.Episodes.Contains(epKey))
+                    {
+                        // Duplicate episode in lower-priority tier -> delete
+                        foreach (var f in strmFiles)
+                        {
+                            DeleteStrmAndNfo(f, logger);
+                            removedEps++;
+                        }
+                    }
+                    else if (!master.OwnerTier.IsReadOnly)
+                    {
+                        // Partial series: merge missing episode into the highest-priority remote master folder
+                        var targetSeasonDir = LocalLibraryMatcher.ResolveSeasonDirectory(master.SeriesDir, epKey.Season);
+                        Directory.CreateDirectory(targetSeasonDir);
+                        foreach (var srcStrm in strmFiles)
+                        {
+                            var destStrm = Path.Combine(targetSeasonDir, Path.GetFileName(srcStrm));
+                            if (!File.Exists(destStrm))
+                            {
+                                File.Move(srcStrm, destStrm);
+                                var srcNfo = Path.ChangeExtension(srcStrm, ".nfo");
+                                var destNfo = Path.ChangeExtension(destStrm, ".nfo");
+                                if (File.Exists(srcNfo) && !File.Exists(destNfo))
+                                {
+                                    File.Move(srcNfo, destNfo);
+                                }
+                                mergedEps++;
+                            }
+                            else
+                            {
+                                DeleteStrmAndNfo(srcStrm, logger);
+                                removedEps++;
+                            }
+                        }
+                        master.Episodes.Add(epKey);
+                    }
+                }
+
+                if (DeleteIfEmptySeriesDir(dir))
+                {
+                    removedDirs++;
+                    logger?.LogInformation("Dedup: removed empty lower-priority series '{Dir}' in {Tier}", dirName, tier.Name);
+                }
+            }
+        }
+
+        return (removedEps, mergedEps, removedDirs);
+    }
+
+    private static Dictionary<(int Season, int Episode), List<string>> IndexEpisodes(string seriesDir, bool includeRealVideos)
+    {
+        var map = new Dictionary<(int Season, int Episode), List<string>>();
+        foreach (var file in Directory.EnumerateFiles(seriesDir, "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            var isStrm = string.Equals(ext, ".strm", StringComparison.OrdinalIgnoreCase);
+            var isReal = VideoExtensions.Contains(ext);
+            if (!isStrm && !(includeRealVideos && isReal))
+            {
+                continue;
+            }
+
+            var match = SeasonEpRegex.Match(Path.GetFileNameWithoutExtension(file));
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            if (int.TryParse(match.Groups[1].Value, out var s) && int.TryParse(match.Groups[2].Value, out var e))
+            {
+                var key = (s, e);
+                if (!map.TryGetValue(key, out var list))
+                {
+                    list = new List<string>();
+                    map[key] = list;
+                }
+                list.Add(file);
+            }
+        }
+        return map;
+    }
+
+    private static List<string> ExtractIdentityKeys(string folderName, bool isMovie)
+    {
+        var keys = new List<string>();
+        var tmdb = TmdbTagRegex.Match(folderName);
+        if (tmdb.Success) keys.Add($"tmdb:{tmdb.Groups[1].Value}");
+        var tvdb = TvdbTagRegex.Match(folderName);
+        if (tvdb.Success) keys.Add($"tvdb:{tvdb.Groups[1].Value}");
+        var imdb = ImdbTagRegex.Match(folderName);
+        if (imdb.Success) keys.Add($"imdb:{imdb.Groups[1].Value.ToLowerInvariant()}");
+
+        var withoutTags = BracketTagRegex.Replace(folderName, string.Empty).Trim();
+        var yearMatch = YearSuffixRegex.Match(withoutTags);
+        var titleOnly = YearSuffixRegex.Replace(withoutTags, string.Empty).Trim();
+        var normTitle = LocalLibraryMatcher.NormalizeTitle(titleOnly);
+
+        if (!string.IsNullOrWhiteSpace(normTitle))
+        {
+            if (isMovie && yearMatch.Success)
+            {
+                keys.Add($"title:{normTitle}:{yearMatch.Groups[1].Value}");
+            }
+            keys.Add($"title:{normTitle}");
+        }
+
+        return keys;
+    }
+
+    private static void DeleteStrmAndNfo(string strmPath, ILogger? logger)
+    {
+        try
+        {
+            if (File.Exists(strmPath)) File.Delete(strmPath);
+            var nfo = Path.ChangeExtension(strmPath, ".nfo");
+            if (File.Exists(nfo)) File.Delete(nfo);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogDebug(ex, "Could not delete duplicate strm {Path}", strmPath);
+        }
+    }
+
+    private static bool DeleteIfEmptySeriesDir(string seriesDir)
+    {
+        if (!Directory.Exists(seriesDir)) return false;
+        var hasMedia = Directory.EnumerateFiles(seriesDir, "*.*", SearchOption.AllDirectories)
+            .Any(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase) ||
+                      VideoExtensions.Contains(Path.GetExtension(f)));
+        if (hasMedia) return false;
+
+        try
+        {
+            Directory.Delete(seriesDir, recursive: true);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed record SeriesMaster(string SeriesDir, SourceTier OwnerTier, HashSet<(int Season, int Episode)> Episodes);
+}

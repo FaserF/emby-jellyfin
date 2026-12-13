@@ -97,21 +97,28 @@ public class EmbyMediaStreamPersistence : ICustomMetadataProvider<Movie>, ICusto
                 continue;
             }
 
-            var existing = mediaSourceManager.GetMediaStreams(item.Id);
-            if (existing.Any(s => s.Type == MediaStreamType.Video && (s.Width ?? 0) > 0))
+            try
             {
-                continue;
-            }
+                var existing = mediaSourceManager.GetMediaStreams(item.Id);
+                if (existing.Any(s => s.Type == MediaStreamType.Video && (s.Width ?? 0) > 0))
+                {
+                    continue;
+                }
 
-            var sources = await provider.GetMediaSources(item, cancellationToken).ConfigureAwait(false);
-            var primary = sources.FirstOrDefault();
-            if (primary?.MediaStreams == null || primary.MediaStreams.Count == 0)
+                var sources = await provider.GetMediaSources(item, cancellationToken).ConfigureAwait(false);
+                var primary = sources.FirstOrDefault();
+                if (primary?.MediaStreams == null || primary.MediaStreams.Count == 0)
+                {
+                    continue;
+                }
+
+                mediaStreamRepository.SaveMediaStreams(item.Id, primary.MediaStreams.ToList(), cancellationToken);
+                updated++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                continue;
+                logger.LogDebug(ex, "Skipping stream backfill for item {ItemId} due to transient error", item.Id);
             }
-
-            mediaStreamRepository.SaveMediaStreams(item.Id, primary.MediaStreams.ToList(), cancellationToken);
-            updated++;
         }
 
         if (updated > 0)

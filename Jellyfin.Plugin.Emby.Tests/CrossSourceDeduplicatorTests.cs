@@ -1,0 +1,119 @@
+using FluentAssertions;
+using Jellyfin.Plugin.Emby.Common;
+using Jellyfin.Plugin.Emby.Configuration;
+using Xunit;
+
+namespace Jellyfin.Plugin.Emby.Tests;
+
+public class CrossSourceDeduplicatorTests : IDisposable
+{
+    private readonly string _tempRoot;
+
+    public CrossSourceDeduplicatorTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"emby_dedup_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempRoot);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_tempRoot))
+        {
+            Directory.Delete(_tempRoot, recursive: true);
+        }
+        GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public void DeduplicateMovies_ShouldRespectPriorityOrder_AndPreserveLocal()
+    {
+        var localMovies = Path.Combine(_tempRoot, "local", "movies");
+        var embyRoot = Path.Combine(_tempRoot, "emby");
+        var streamHubRoot = Path.Combine(_tempRoot, "animekai");
+
+        var localMovieDir = Path.Combine(localMovies, "Akira (1988) [tmdbid-149]");
+        var blessedMovieDir = Path.Combine(embyRoot, "profiles", "blessed-media", "movies", "Akira (1988) [tmdbid-149] [EmbyMovie-1]");
+        var hubMovieDir = Path.Combine(streamHubRoot, "movies", "Akira (1988) [tmdbid-149]");
+        var hubOnlyDir = Path.Combine(streamHubRoot, "movies", "Unique Anime Movie (2024) [tmdbid-999999]");
+        var blessedOnlyDir = Path.Combine(embyRoot, "profiles", "blessed-media", "movies", "Suzume (2022) [tmdbid-916224] [EmbyMovie-2]");
+        var hubDupBlessedDir = Path.Combine(streamHubRoot, "movies", "Suzume (2022) [tmdbid-916224]");
+
+        foreach (var d in new[] { localMovieDir, blessedMovieDir, hubMovieDir, hubOnlyDir, blessedOnlyDir, hubDupBlessedDir })
+        {
+            Directory.CreateDirectory(d);
+        }
+
+        File.WriteAllText(Path.Combine(localMovieDir, "Akira (1988).mkv"), "real-video");
+        File.WriteAllText(Path.Combine(blessedMovieDir, "Akira.strm"), "https://blessed/1");
+        File.WriteAllText(Path.Combine(hubMovieDir, "Akira.strm"), "https://hub/1");
+        File.WriteAllText(Path.Combine(hubOnlyDir, "Unique.strm"), "https://hub/unique");
+        File.WriteAllText(Path.Combine(blessedOnlyDir, "Suzume.strm"), "https://blessed/2");
+        File.WriteAllText(Path.Combine(hubDupBlessedDir, "Suzume.strm"), "https://hub/2");
+
+        var config = new PluginConfiguration
+        {
+            StrmLibraryPath = embyRoot,
+            StreamHubRootPath = streamHubRoot
+        };
+        var profiles = new List<EmbyServerProfile>
+        {
+            new() { Id = "blessed", Name = "Blessed Media", Priority = 20, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true }
+        };
+
+        var summary = CrossSourceDeduplicator.Run(config, profiles, new[] { localMovies }, Array.Empty<string>());
+
+        summary.RemovedMovies.Should().Be(3); // blessed Akira, hub Akira, hub Suzume
+        Directory.Exists(localMovieDir).Should().BeTrue();
+        Directory.Exists(blessedMovieDir).Should().BeFalse();
+        Directory.Exists(hubMovieDir).Should().BeFalse();
+        Directory.Exists(blessedOnlyDir).Should().BeTrue();
+        Directory.Exists(hubDupBlessedDir).Should().BeFalse();
+        Directory.Exists(hubOnlyDir).Should().BeTrue();
+    }
+
+    [Fact]
+    public void DeduplicateSeries_ShouldMergePartialEpisodesIntoHighestPriorityRemoteFolder()
+    {
+        var embyRoot = Path.Combine(_tempRoot, "emby");
+        var streamHubRoot = Path.Combine(_tempRoot, "animekai");
+
+        var embySeries = Path.Combine(embyRoot, "tv", "Frieren (2023) [tvdbid-424536] [EmbySeries-10]");
+        var blessedSeries = Path.Combine(embyRoot, "profiles", "blessed-media", "tv", "Frieren (2023) [tvdbid-424536] [EmbySeries-20]");
+        var hubSeries = Path.Combine(streamHubRoot, "tv", "Frieren (2023) [tvdbid-424536]");
+
+        Directory.CreateDirectory(Path.Combine(embySeries, "Season 01"));
+        Directory.CreateDirectory(Path.Combine(blessedSeries, "Season 01"));
+        Directory.CreateDirectory(Path.Combine(hubSeries, "Season 01"));
+
+        File.WriteAllText(Path.Combine(embySeries, "Season 01", "S01E01 - Emby.strm"), "https://emby/e1");
+        File.WriteAllText(Path.Combine(blessedSeries, "Season 01", "S01E01 - Blessed.strm"), "https://blessed/e1");
+        File.WriteAllText(Path.Combine(blessedSeries, "Season 01", "S01E02 - Blessed.strm"), "https://blessed/e2");
+        File.WriteAllText(Path.Combine(blessedSeries, "Season 01", "S01E02 - Blessed.nfo"), "<episodedetails/>");
+        File.WriteAllText(Path.Combine(hubSeries, "Season 01", "S01E02 - Hub.strm"), "https://hub/e2");
+        File.WriteAllText(Path.Combine(hubSeries, "Season 01", "S01E03 - Hub.strm"), "https://hub/e3");
+
+        var config = new PluginConfiguration
+        {
+            StrmLibraryPath = embyRoot,
+            StreamHubRootPath = streamHubRoot
+        };
+        var profiles = new List<EmbyServerProfile>
+        {
+            new() { Id = "primary-emby", Name = "Primary Emby", Priority = 10, LibraryMode = ProfileLibraryMode.Shared, Enabled = true, EnableLibraryFederation = true },
+            new() { Id = "blessed-media", Name = "Blessed Media", Priority = 20, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true }
+        };
+
+        var summary = CrossSourceDeduplicator.Run(config, profiles, Array.Empty<string>(), Array.Empty<string>());
+
+        summary.RemovedEpisodes.Should().Be(2); // blessed E01, hub E02
+        summary.MergedEpisodes.Should().Be(2);  // blessed E02 -> emby, hub E03 -> emby
+        summary.RemovedEmptyDirs.Should().Be(2); // blessedSeries + hubSeries
+
+        File.Exists(Path.Combine(embySeries, "Season 01", "S01E01 - Emby.strm")).Should().BeTrue();
+        File.Exists(Path.Combine(embySeries, "Season 01", "S01E02 - Blessed.strm")).Should().BeTrue();
+        File.Exists(Path.Combine(embySeries, "Season 01", "S01E02 - Blessed.nfo")).Should().BeTrue();
+        File.Exists(Path.Combine(embySeries, "Season 01", "S01E03 - Hub.strm")).Should().BeTrue();
+        Directory.Exists(blessedSeries).Should().BeFalse();
+        Directory.Exists(hubSeries).Should().BeFalse();
+    }
+}

@@ -21,6 +21,8 @@ public partial class PluginConfiguration : BasePluginConfiguration
         PrimaryJellyfinUser = string.Empty;
         PrimaryJellyfinUserId = string.Empty;
         EnableLibraryFederation = true;
+        EnableSmartCrossSourceDedup = true;
+        StreamHubRootPath = "/data/animekai";
         EnableMoviesFederation = true;
         EnableSeriesFederation = true;
         AttachToExistingLibraries = false;
@@ -76,6 +78,8 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string PrimaryJellyfinUserId { get; set; }
 
     public bool EnableLibraryFederation { get; set; }
+    public bool EnableSmartCrossSourceDedup { get; set; }
+    public string StreamHubRootPath { get; set; }
     public bool EnableMoviesFederation { get; set; }
     public bool EnableSeriesFederation { get; set; }
     public bool AttachToExistingLibraries { get; set; }

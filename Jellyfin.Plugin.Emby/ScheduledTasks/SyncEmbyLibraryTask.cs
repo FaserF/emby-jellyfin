@@ -92,6 +92,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
         {
             changes = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, transferService: _transferService).ConfigureAwait(false);
         }
+
+        if (config.EnableSmartCrossSourceDedup)
+        {
+            var localMovies = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies");
+            var localSeries = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "tvshows", "/data/tv");
+            var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
+            changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
+        }
         var streamUpdates = await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
             _libraryManager,
             _mediaSourceManager,
@@ -612,11 +620,61 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         try
         {
-            var url = $"{config.SeerrUrl.TrimEnd('/')}/api/v1/settings/jobs/jellyfin-recently-added-scan/run";
+            var seerrBase = config.SeerrUrl.TrimEnd('/');
+            var apiKey = config.SeerrApiKey.Trim();
+            var enabledNewLibs = false;
+
+            using (var getLibsReq = new HttpRequestMessage(HttpMethod.Get, $"{seerrBase}/api/v1/settings/jellyfin/library"))
+            {
+                getLibsReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
+                using var libsResp = await http.SendAsync(getLibsReq, cancellationToken).ConfigureAwait(false);
+                if (libsResp.IsSuccessStatusCode)
+                {
+                    var libsJson = await libsResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    using var doc = System.Text.Json.JsonDocument.Parse(libsJson);
+                    var desiredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)",
+                        !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)"
+                    };
+                    foreach (var p in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
+                    {
+                        desiredNames.Add(p.GetEffectiveMoviesLibraryName());
+                        desiredNames.Add(p.GetEffectiveSeriesLibraryName());
+                    }
+
+                    var enableIds = new List<string>();
+                    if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        foreach (var lib in doc.RootElement.EnumerateArray())
+                        {
+                            var id = lib.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                            var name = lib.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
+                            var isEnabled = lib.TryGetProperty("enabled", out var enEl) && enEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                            if (!string.IsNullOrWhiteSpace(id) && (isEnabled || (!string.IsNullOrWhiteSpace(name) && desiredNames.Contains(name))))
+                            {
+                                enableIds.Add(id);
+                                if (!isEnabled) enabledNewLibs = true;
+                            }
+                        }
+                    }
+
+                    if (enabledNewLibs && enableIds.Count > 0)
+                    {
+                        using var enableReq = new HttpRequestMessage(HttpMethod.Get, $"{seerrBase}/api/v1/settings/jellyfin/library?enable={Uri.EscapeDataString(string.Join(",", enableIds))}");
+                        enableReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
+                        using var enableResp = await http.SendAsync(enableReq, cancellationToken).ConfigureAwait(false);
+                        logger.LogInformation("Enabled {Count} Jellyfin libraries (including federated Emby/Jellyfin) in Seerr (HTTP {Status})", enableIds.Count, (int)enableResp.StatusCode);
+                    }
+                }
+            }
+
+            var jobName = enabledNewLibs ? "jellyfin-full-scan" : "jellyfin-recently-added-scan";
+            var url = $"{seerrBase}/api/v1/settings/jobs/{jobName}/run";
             using var req = new HttpRequestMessage(HttpMethod.Post, url);
-            req.Headers.TryAddWithoutValidation("X-Api-Key", config.SeerrApiKey.Trim());
+            req.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
             using var resp = await http.SendAsync(req, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Triggered Seerr Jellyfin recently-added scan (HTTP {Status})", (int)resp.StatusCode);
+            logger.LogInformation("Triggered Seerr {Job} (HTTP {Status})", jobName, (int)resp.StatusCode);
         }
         catch (Exception ex)
         {
