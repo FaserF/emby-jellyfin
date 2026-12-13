@@ -40,7 +40,7 @@ public class SiloIntegrationTests
     {
         var handler = new StubHandler(req =>
         {
-            if (req.RequestUri!.AbsolutePath == "/api/v2/health")
+            if (req.RequestUri!.AbsolutePath == "/api/v1/health")
             {
                 return JsonResp(HttpStatusCode.OK, """{"status":"ok","server_name":"Silo","server_id":"silo-srv-1"}""");
             }
@@ -65,7 +65,7 @@ public class SiloIntegrationTests
             var path = req.RequestUri!.AbsolutePath;
             return path switch
             {
-                "/api/v2/health" => JsonResp(HttpStatusCode.OK, """{"status":"ok","server_name":"Silo","server_id":"silo-1"}"""),
+                "/api/v1/health" => JsonResp(HttpStatusCode.OK, """{"status":"ok","server_name":"Silo","server_id":"silo-1"}"""),
                 "/api/v2/auth/login" => JsonResp(HttpStatusCode.OK, """{"access_token":"jwt-1","refresh_token":"ref-1","expires_in":28800,"user":{"id":"287","username":"fabian"}}"""),
                 "/api/v2/profiles" => JsonResp(HttpStatusCode.OK, """{"items":[{"id":"prof-1","name":"fabian","is_primary":true}]}"""),
                 "/api/v2/user/libraries" => JsonResp(HttpStatusCode.OK, """{"items":[{"id":"47","name":"Movies","type":"movies"},{"id":"51","name":"Theatre Rip","type":"movies"}]}"""),

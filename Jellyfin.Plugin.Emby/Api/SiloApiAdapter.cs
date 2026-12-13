@@ -40,7 +40,7 @@ internal sealed class SiloApiAdapter
     {
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/health");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v1/health");
             using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
