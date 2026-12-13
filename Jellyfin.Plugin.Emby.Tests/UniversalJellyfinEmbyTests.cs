@@ -125,6 +125,23 @@ public class UniversalJellyfinEmbyTests
     }
 
     [Fact]
+    public void ServerProfile_MatchesYearFilter_ShouldRespectMinReleaseYearAndUnknown()
+    {
+        var all = new EmbyServerProfile { MinReleaseYear = 0 };
+        all.MatchesYearFilter(1988).Should().BeTrue();
+        all.MatchesYearFilter(null).Should().BeTrue();
+
+        var after2008 = new EmbyServerProfile { MinReleaseYear = 2008, IncludeUnknownYear = true };
+        after2008.MatchesYearFilter(2008).Should().BeFalse();
+        after2008.MatchesYearFilter(2007).Should().BeFalse();
+        after2008.MatchesYearFilter(2009).Should().BeTrue();
+        after2008.MatchesYearFilter(null).Should().BeTrue();
+
+        var strictAfter2008 = new EmbyServerProfile { MinReleaseYear = 2008, IncludeUnknownYear = false };
+        strictAfter2008.MatchesYearFilter(null).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task EmbyApiClient_DetectServerTypeAsync_ShouldDetectJellyfinAndEmby()
     {
         var handler = new StubHttpMessageHandler(req =>

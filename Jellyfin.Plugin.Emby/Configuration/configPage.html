@@ -228,6 +228,7 @@
                                     <input is="emby-input" type="text" id="txtNewSrvUser" placeholder="Username" style="width:115px;" />
                                     <input is="emby-input" type="password" id="txtNewSrvPass" placeholder="Password" style="width:115px;" />
                                     <input is="emby-input" type="text" id="txtNewSrvBadge" placeholder="Badge (optional)" style="width:110px;" />
+                                    <input is="emby-input" type="number" id="txtNewSrvMinYear" value="0" min="0" placeholder="Min Year (0=All)" style="width:115px;" />
                                     <input is="emby-input" type="number" id="txtNewSrvPrio" value="20" placeholder="Prio" style="width:65px;" />
                                     <button is="emby-button" type="button" id="btnAddServerProfile" class="raised" style="background:#2563eb;color:#fff;"><span>➕ Add Server</span></button>
                                     <button is="emby-button" type="button" id="btnQuickConnectSrv" class="raised" style="background:#0f766e;color:#fff;"><span>🔑 Quick Connect</span></button>
@@ -588,6 +589,8 @@
                         serverType: parseInt(pageElem.querySelector("#selNewSrvType").value, 10) || 0,
                         libraryMode: parseInt(pageElem.querySelector("#selNewSrvLibMode").value, 10),
                         badgeName: pageElem.querySelector("#txtNewSrvBadge").value.trim(),
+                        minReleaseYear: parseInt(pageElem.querySelector("#txtNewSrvMinYear").value, 10) || 0,
+                        includeUnknownYear: true,
                         serverUrl: url,
                         username: pageElem.querySelector("#txtNewSrvUser").value.trim(),
                         password: pageElem.querySelector("#txtNewSrvPass").value,
@@ -633,6 +636,8 @@
                                 serverType: 2,
                                 libraryMode: parseInt(pageElem.querySelector("#selNewSrvLibMode").value, 10),
                                 badgeName: pageElem.querySelector("#txtNewSrvBadge").value.trim(),
+                        minReleaseYear: parseInt(pageElem.querySelector("#txtNewSrvMinYear").value, 10) || 0,
+                        includeUnknownYear: true,
                                 serverUrl: url,
                                 apiKey: d.accessToken,
                                 userId: d.userId,

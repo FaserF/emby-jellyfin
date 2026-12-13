@@ -61,6 +61,8 @@ public class EmbyTransferController : ControllerBase
             MoviesLibraryName = p.GetEffectiveMoviesLibraryName(),
             SeriesLibraryName = p.GetEffectiveSeriesLibraryName(),
             p.ReauthenticateIntervalDays,
+            p.MinReleaseYear,
+            p.IncludeUnknownYear,
             p.IsOnline,
             p.LastAuthUtc,
             p.LastError,
@@ -151,6 +153,8 @@ public class EmbyTransferController : ControllerBase
                     MoviesLibraryName = dto.MoviesLibraryName ?? prev?.MoviesLibraryName ?? string.Empty,
                     SeriesLibraryName = dto.SeriesLibraryName ?? prev?.SeriesLibraryName ?? string.Empty,
                     ReauthenticateIntervalDays = dto.ReauthenticateIntervalDays ?? prev?.ReauthenticateIntervalDays ?? 3,
+                    MinReleaseYear = dto.MinReleaseYear ?? prev?.MinReleaseYear ?? 0,
+                    IncludeUnknownYear = dto.IncludeUnknownYear ?? prev?.IncludeUnknownYear ?? true,
                     ServerUrl = dto.ServerUrl.Trim().TrimEnd('/'),
                     Username = dto.Username ?? prev?.Username ?? string.Empty,
                     Password = !string.IsNullOrWhiteSpace(dto.Password) ? dto.Password : (prev?.Password ?? string.Empty),
@@ -307,6 +311,8 @@ public class ServerProfileDto
     public string? MoviesLibraryName { get; set; }
     public string? SeriesLibraryName { get; set; }
     public int? ReauthenticateIntervalDays { get; set; }
+    public int? MinReleaseYear { get; set; }
+    public bool? IncludeUnknownYear { get; set; }
 }
 
 public class TestServerProfileRequest

@@ -193,7 +193,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             foreach (var m in movies)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(m.Id) || IsIgnored(m, ignored) || !m.IsPlayableRemoteItem())
+                if (string.IsNullOrWhiteSpace(m.Id) || IsIgnored(m, ignored) || !m.IsPlayableRemoteItem() || (profile != null && !profile.MatchesYearFilter(m.ProductionYear)))
                 {
                     continue;
                 }
@@ -333,10 +333,15 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var seriesMap = new Dictionary<string, (string Path, bool IsMerged, HashSet<(int, int)> LocalVideos)>(StringComparer.OrdinalIgnoreCase);
             var activeSeriesDirs = new HashSet<string>(StringComparer.Ordinal);
 
+            var seriesById = seriesList
+                .Where(s => !string.IsNullOrWhiteSpace(s.Id))
+                .GroupBy(s => s.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
             foreach (var s in seriesList)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || !playableSeriesIds.Contains(s.Id))
+                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || !playableSeriesIds.Contains(s.Id) || (profile != null && !profile.MatchesYearFilter(s.ProductionYear)))
                 {
                     continue;
                 }
@@ -416,6 +421,10 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
 
                 var sid = ep.SeriesId ?? string.Empty;
+                if (profile != null && !string.IsNullOrWhiteSpace(sid) && seriesById.TryGetValue(sid, out var parentSeries) && !profile.MatchesYearFilter(parentSeries.ProductionYear))
+                {
+                    continue;
+                }
                 string sDir;
                 bool isMerged = false;
                 HashSet<(int, int)> localVideos;

@@ -53,6 +53,8 @@ public class EmbyServerProfile
     public int LastSyncItemCount { get; set; }
     public DateTime? LastAuthUtc { get; set; }
     public int ReauthenticateIntervalDays { get; set; } = 3;
+    public int MinReleaseYear { get; set; }
+    public bool IncludeUnknownYear { get; set; } = true;
     public bool IsOnline { get; set; } = true;
     public DateTime? LastHealthCheckUtc { get; set; }
     public string LastError { get; set; } = string.Empty;
@@ -135,6 +137,21 @@ public class EmbyServerProfile
         }
 
         return !LastAuthUtc.HasValue || (DateTime.UtcNow - LastAuthUtc.Value).TotalDays >= ReauthenticateIntervalDays;
+    }
+
+    public bool MatchesYearFilter(int? productionYear)
+    {
+        if (MinReleaseYear <= 0)
+        {
+            return true;
+        }
+
+        if (!productionYear.HasValue || productionYear.Value <= 0)
+        {
+            return IncludeUnknownYear;
+        }
+
+        return productionYear.Value > MinReleaseYear;
     }
 
     public EmbyUserAccountEntry? GetAccountForUser(string? usernameOrId, bool allowPublicFallback)
