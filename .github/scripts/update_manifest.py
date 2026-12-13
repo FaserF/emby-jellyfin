@@ -11,7 +11,26 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import sys
+
+
+def format_jellyfin_changelog(raw_md: str, fallback: str) -> str:
+    bullets = []
+    for line in raw_md.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith(">") or s.startswith("![") or s.startswith("**Affected"):
+            continue
+        if s.startswith("- ") or s.startswith("* "):
+            item = s[2:].strip()
+            item = re.sub(r"\s*\(\[[0-9a-f]{7,}\]\([^)]+\)\)", "", item)
+            item = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", item)
+            item = re.sub(r"\*\*([^:*]+):\*\*\s*", r"\1: ", item)
+            low = item.lower()
+            if any(k in low for k in ("dependency dashboard", "update dependency", "update actions/", "deps:", "ci:", "chore(release)")):
+                continue
+            bullets.append(f"- {item}")
+    return "\n".join(bullets[:12]) if bullets else fallback
 
 
 def compute_md5(file_path: str) -> str:
@@ -46,12 +65,10 @@ def main():
     checksum = compute_md5(args.zip_path)
     print(f"Calculated MD5 for {args.zip_path}: {checksum}")
 
-    changelog = ""
+    changelog = f"Release {args.version}"
     if args.changelog_file and os.path.exists(args.changelog_file):
         with open(args.changelog_file, encoding="utf-8") as f:
-            changelog = f.read().strip()
-    if not changelog:
-        changelog = f"Release {args.version}"
+            changelog = format_jellyfin_changelog(f.read(), changelog)
 
     with open(args.manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
