@@ -188,6 +188,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             }
             progress?.Report(30);
             var activeMovieDirs = new HashSet<string>(StringComparer.Ordinal);
+            var repeatingMoviePlots = EmbyNfoFormatter.DetectRepeatingBoilerplateOverviews(movies, minOccurrences: 3);
 
             foreach (var m in movies)
             {
@@ -243,7 +244,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     }
                 }
 
-                if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), FormatMovieNfo(m, baseUrl, serverId, remoteBadge), logger))
+                if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), FormatMovieNfo(m, baseUrl, serverId, remoteBadge, repeatingMoviePlots), logger))
                 {
                     changes++;
                 }
@@ -327,6 +328,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 .Where(ep => !string.IsNullOrWhiteSpace(ep.SeriesId) && ep.IsPlayableRemoteItem())
                 .Select(ep => ep.SeriesId!)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var repeatingEpisodePlots = EmbyNfoFormatter.DetectRepeatingBoilerplateOverviews(episodes, minOccurrences: 3);
 
             var seriesMap = new Dictionary<string, (string Path, bool IsMerged, HashSet<(int, int)> LocalVideos)>(StringComparer.OrdinalIgnoreCase);
             var activeSeriesDirs = new HashSet<string>(StringComparer.Ordinal);
@@ -463,7 +465,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     }
                 }
 
-                if (WriteIfChanged($"{epStem}.nfo", FormatEpisodeNfo(ep), logger))
+                if (WriteIfChanged($"{epStem}.nfo", FormatEpisodeNfo(ep, repeatingEpisodePlots), logger))
                 {
                     changes++;
                 }
@@ -607,14 +609,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
     }
 
-    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null) =>
-        EmbyNfoFormatter.FormatMovieNfo(item, baseUrl, serverId, remoteBadgeName);
+    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null) =>
+        EmbyNfoFormatter.FormatMovieNfo(item, baseUrl, serverId, remoteBadgeName, repeatingBoilerplates);
 
     public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null) =>
         EmbyNfoFormatter.FormatSeriesNfo(item, baseUrl, serverId, remoteBadgeName);
 
-    public static string FormatEpisodeNfo(EmbyItemDto item) =>
-        EmbyNfoFormatter.FormatEpisodeNfo(item);
+    public static string FormatEpisodeNfo(EmbyItemDto item, IReadOnlySet<string>? repeatingBoilerplates = null) =>
+        EmbyNfoFormatter.FormatEpisodeNfo(item, repeatingBoilerplates);
 
     private static async Task TriggerSeerrScanAsync(HttpClient http, PluginConfiguration config, ILogger logger, CancellationToken cancellationToken)
     {

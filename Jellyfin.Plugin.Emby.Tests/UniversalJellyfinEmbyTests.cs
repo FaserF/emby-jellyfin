@@ -106,6 +106,22 @@ public class UniversalJellyfinEmbyTests
         epNfo.Should().NotContain("FileFlows");
         epNfo.Should().NotContain("<title>Episode 10</title>");
         epNfo.Should().Contain("<lockdata>false</lockdata>");
+
+        var batch = new[]
+        {
+            new EmbyItemDto { Id = "1", Name = "E1", Overview = "Custom encoder watermark v2" },
+            new EmbyItemDto { Id = "2", Name = "E2", Overview = "Custom encoder watermark v2" },
+            new EmbyItemDto { Id = "3", Name = "E3", Overview = "Custom encoder watermark v2" },
+            new EmbyItemDto { Id = "4", Name = "E4", Overview = "Real episode synopsis about Ars." }
+        };
+        var repeating = EmbyNfoFormatter.DetectRepeatingBoilerplateOverviews(batch, minOccurrences: 3);
+        repeating.Should().Contain("Custom encoder watermark v2");
+        repeating.Should().NotContain("Real episode synopsis about Ars.");
+
+        var e1Nfo = EmbyNfoFormatter.FormatEpisodeNfo(batch[0], repeating);
+        e1Nfo.Should().NotContain("Custom encoder watermark v2");
+        var e4Nfo = EmbyNfoFormatter.FormatEpisodeNfo(batch[3], repeating);
+        e4Nfo.Should().Contain("Real episode synopsis about Ars.");
     }
 
     [Fact]
