@@ -84,11 +84,24 @@ def main():
                     },
                 )
 
+            plugin["name"] = "Media Federation & Bridge"
             plugin["versions"] = updated_versions
 
     with open(args.manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
         f.write("\n")
+
+    meta_path = os.path.join(os.path.dirname(os.path.abspath(args.manifest_path)), "meta.json")
+    if os.path.exists(meta_path):
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+        meta["name"] = "Media Federation & Bridge"
+        meta["version"] = args.version
+        meta["changelog"] = changelog
+        meta["timestamp"] = now_iso
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2, ensure_ascii=False)
+            f.write("\n")
 
     print(f"Successfully updated {args.manifest_path} for version {args.version}")
 
