@@ -3,6 +3,7 @@ using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
+using Jellyfin.Plugin.Emby.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -23,19 +24,22 @@ public class EmbyMediaSegmentProvider : IMediaSegmentProvider
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<EmbyMediaSegmentProvider> _logger;
+    private readonly EmbyMultiServerCoordinator? _coordinator;
 
     public EmbyMediaSegmentProvider(
         ILibraryManager libraryManager,
         IChapterRepository chapterRepository,
         IHttpClientFactory httpClientFactory,
         ILoggerFactory loggerFactory,
-        ILogger<EmbyMediaSegmentProvider> logger)
+        ILogger<EmbyMediaSegmentProvider> logger,
+        EmbyMultiServerCoordinator? coordinator = null)
     {
         _libraryManager = libraryManager;
         _chapterRepository = chapterRepository;
         _httpClientFactory = httpClientFactory;
         _loggerFactory = loggerFactory;
         _logger = logger;
+        _coordinator = coordinator;
     }
 
     public string Name => "Emby Federation (Chapters & Intro/Outro Markers)";
@@ -74,7 +78,10 @@ public class EmbyMediaSegmentProvider : IMediaSegmentProvider
         try
         {
             using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
-            var embyItem = await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
+            var profile = _coordinator?.ResolveProfileForItem(item.Path);
+            var embyItem = profile != null
+                ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
+                : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
             if (embyItem?.Chapters != null && embyItem.Chapters.Count > 0)
             {
                 segments.AddRange(MapEmbyChaptersToSegments(request.ItemId, embyItem.Chapters, embyItem.RunTimeTicks ?? item.RunTimeTicks));
@@ -131,11 +138,19 @@ public class EmbyMediaSegmentProvider : IMediaSegmentProvider
             if (marker.Equals("IntroStart", StringComparison.OrdinalIgnoreCase) ||
                 (string.IsNullOrWhiteSpace(marker) && (name.Equals("Intro", StringComparison.OrdinalIgnoreCase) || name.Equals("Opening", StringComparison.OrdinalIgnoreCase))))
             {
-                introStart = c.StartPositionTicks;
-                if (string.IsNullOrWhiteSpace(marker) && nextTick > c.StartPositionTicks)
+                if (c.EndPositionTicks.HasValue && c.EndPositionTicks.Value > c.StartPositionTicks)
                 {
-                    result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Intro, StartTicks = c.StartPositionTicks, EndTicks = nextTick });
+                    result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Intro, StartTicks = c.StartPositionTicks, EndTicks = c.EndPositionTicks.Value });
                     introStart = null;
+                }
+                else
+                {
+                    introStart = c.StartPositionTicks;
+                    if (string.IsNullOrWhiteSpace(marker) && nextTick > c.StartPositionTicks)
+                    {
+                        result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Intro, StartTicks = c.StartPositionTicks, EndTicks = nextTick });
+                        introStart = null;
+                    }
                 }
             }
             else if (marker.Equals("IntroEnd", StringComparison.OrdinalIgnoreCase) && introStart.HasValue && c.StartPositionTicks > introStart.Value)
@@ -143,14 +158,18 @@ public class EmbyMediaSegmentProvider : IMediaSegmentProvider
                 result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Intro, StartTicks = introStart.Value, EndTicks = c.StartPositionTicks });
                 introStart = null;
             }
-            else if (marker.Equals("CreditsStart", StringComparison.OrdinalIgnoreCase) ||
+            else if (marker.Equals("OutroStart", StringComparison.OrdinalIgnoreCase) ||
+                     marker.Equals("CreditsStart", StringComparison.OrdinalIgnoreCase) ||
                      name.Contains("Credits", StringComparison.OrdinalIgnoreCase) ||
                      name.Equals("Outro", StringComparison.OrdinalIgnoreCase) ||
                      name.Equals("Ending", StringComparison.OrdinalIgnoreCase))
             {
-                if (nextTick > c.StartPositionTicks)
+                var outroEnd = c.EndPositionTicks.HasValue && c.EndPositionTicks.Value > c.StartPositionTicks
+                    ? c.EndPositionTicks.Value
+                    : (totalRunTimeTicks ?? c.StartPositionTicks + TimeSpan.FromSeconds(120).Ticks);
+                if (outroEnd > c.StartPositionTicks)
                 {
-                    result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Outro, StartTicks = c.StartPositionTicks, EndTicks = nextTick });
+                    result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Outro, StartTicks = c.StartPositionTicks, EndTicks = outroEnd });
                 }
             }
             else if (marker.Equals("Recap", StringComparison.OrdinalIgnoreCase) || name.Equals("Recap", StringComparison.OrdinalIgnoreCase))

@@ -396,12 +396,25 @@ public class EmbyStartupService : IHostedService
         }
     }
 
+    private static EmbyServerProfile? ResolveProfileFromPath(PluginConfiguration config, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        var normalized = path.Replace('\\', '/');
+        return config.GetEffectiveServerProfiles(includeDisabled: true)
+            .FirstOrDefault(p => p.LibraryMode == ProfileLibraryMode.Dedicated &&
+                                 normalized.Contains($"/profiles/{p.GetProfileSlug()}/", StringComparison.OrdinalIgnoreCase));
+    }
+
     private async void OnPlaybackStopped(object? sender, PlaybackStopEventArgs e)
     {
         try
         {
             var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-            if (!config.EnablePlayheadSync || e.Item == null || !e.PlayedToCompletion)
+            if (!config.EnablePlayheadSync || e.Item == null)
             {
                 return;
             }
@@ -412,9 +425,37 @@ public class EmbyStartupService : IHostedService
                 return;
             }
 
-            var userKey = e.Users?.FirstOrDefault()?.Id.ToString("N");
+            var profile = ResolveProfileFromPath(config, e.Item.Path);
             using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
-            await client.SetPlayedStatusAsync(embyId, true, userKey, CancellationToken.None).ConfigureAwait(false);
+
+            if (profile != null && profile.GetEffectiveServerType() == RemoteServerType.Silo)
+            {
+                if (e.PlayedToCompletion)
+                {
+                    await client.SetPlayedStatusForProfileAsync(profile, embyId, true, CancellationToken.None).ConfigureAwait(false);
+                }
+                else if (e.PlaybackPositionTicks.HasValue && e.PlaybackPositionTicks.Value > 0)
+                {
+                    await client.SyncProgressForProfileAsync(profile, embyId, e.PlaybackPositionTicks.Value, e.Item.RunTimeTicks, CancellationToken.None).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
+            if (!e.PlayedToCompletion)
+            {
+                return;
+            }
+
+            var userKey = e.Users?.FirstOrDefault()?.Id.ToString("N");
+            if (profile != null)
+            {
+                await client.SetPlayedStatusForProfileAsync(profile, embyId, true, CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                await client.SetPlayedStatusAsync(embyId, true, userKey, CancellationToken.None).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
@@ -444,15 +485,30 @@ public class EmbyStartupService : IHostedService
             }
 
             var userKey = e.UserId.Equals(Guid.Empty) ? null : e.UserId.ToString("N");
+            var profile = ResolveProfileFromPath(config, e.Item.Path);
             using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
 
             if (e.SaveReason == UserDataSaveReason.UpdateUserRating)
             {
-                await client.SetFavoriteStatusAsync(embyId, e.UserData.IsFavorite, userKey, CancellationToken.None).ConfigureAwait(false);
+                if (profile != null)
+                {
+                    await client.SetFavoriteStatusForProfileAsync(profile, embyId, e.UserData.IsFavorite, CancellationToken.None).ConfigureAwait(false);
+                }
+                else
+                {
+                    await client.SetFavoriteStatusAsync(embyId, e.UserData.IsFavorite, userKey, CancellationToken.None).ConfigureAwait(false);
+                }
             }
             else if (e.SaveReason == UserDataSaveReason.TogglePlayed && config.EnablePlayheadSync)
             {
-                await client.SetPlayedStatusAsync(embyId, e.UserData.Played, userKey, CancellationToken.None).ConfigureAwait(false);
+                if (profile != null)
+                {
+                    await client.SetPlayedStatusForProfileAsync(profile, embyId, e.UserData.Played, CancellationToken.None).ConfigureAwait(false);
+                }
+                else
+                {
+                    await client.SetPlayedStatusAsync(embyId, e.UserData.Played, userKey, CancellationToken.None).ConfigureAwait(false);
+                }
             }
         }
         catch (Exception ex)

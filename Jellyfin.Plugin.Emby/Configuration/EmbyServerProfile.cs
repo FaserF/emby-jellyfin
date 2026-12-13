@@ -12,7 +12,8 @@ public enum RemoteServerType
 {
     Auto = 0,
     Emby = 1,
-    Jellyfin = 2
+    Jellyfin = 2,
+    Silo = 3
 }
 
 public enum ProfileLibraryMode
@@ -41,8 +42,12 @@ public class EmbyServerProfile
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
     public string ApiKey { get; set; } = string.Empty;
+    public string RefreshToken { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
+    public string SiloProfileId { get; set; } = string.Empty;
     public string ServerId { get; set; } = string.Empty;
+    public List<string> ExcludedLibraries { get; set; } = new();
+    public List<string> IncludedLibraries { get; set; } = new();
 
     public EmbySyncMode? SyncMode { get; set; }
     public bool EnableLibraryFederation { get; set; } = true;
@@ -77,10 +82,15 @@ public class EmbyServerProfile
     }
 
     public string GetApiPrefix()
-        => GetEffectiveServerType() == RemoteServerType.Jellyfin ? string.Empty : "/emby";
+        => GetApiPrefix(GetEffectiveServerType());
 
     public static string GetApiPrefix(RemoteServerType serverType)
-        => serverType == RemoteServerType.Jellyfin ? string.Empty : "/emby";
+        => serverType switch
+        {
+            RemoteServerType.Jellyfin => string.Empty,
+            RemoteServerType.Silo => "/api/v2",
+            _ => "/emby"
+        };
 
     public string GetWebItemUrl(string itemId, string? serverIdOverride = null, string? baseUrlOverride = null)
     {
@@ -96,9 +106,37 @@ public class EmbyServerProfile
         var encodedId = Uri.EscapeDataString(itemId);
         var encodedSrv = Uri.EscapeDataString(srvId ?? string.Empty);
 
-        return GetEffectiveServerType() == RemoteServerType.Jellyfin
-            ? $"{cleanBase}/web/#/details?id={encodedId}{(string.IsNullOrEmpty(encodedSrv) ? string.Empty : $"&serverId={encodedSrv}")}"
-            : $"{cleanBase}/web/index.html#!/item?id={encodedId}{(string.IsNullOrEmpty(encodedSrv) ? string.Empty : $"&serverId={encodedSrv}")}";
+        return GetEffectiveServerType() switch
+        {
+            RemoteServerType.Silo => $"{cleanBase}/item/{encodedId}",
+            RemoteServerType.Jellyfin => $"{cleanBase}/web/#/details?id={encodedId}{(string.IsNullOrEmpty(encodedSrv) ? string.Empty : $"&serverId={encodedSrv}")}",
+            _ => $"{cleanBase}/web/index.html#!/item?id={encodedId}{(string.IsNullOrEmpty(encodedSrv) ? string.Empty : $"&serverId={encodedSrv}")}"
+        };
+    }
+
+    public bool IsLibraryAllowed(string? libraryId, string? libraryName)
+    {
+        bool Matches(string filter) =>
+            (!string.IsNullOrWhiteSpace(libraryId) && string.Equals(filter.Trim(), libraryId.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(libraryName) && string.Equals(filter.Trim(), libraryName.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        if (IncludedLibraries != null && IncludedLibraries.Count > 0)
+        {
+            if (!IncludedLibraries.Any(f => !string.IsNullOrWhiteSpace(f) && Matches(f)))
+            {
+                return false;
+            }
+        }
+
+        if (ExcludedLibraries != null && ExcludedLibraries.Count > 0)
+        {
+            if (ExcludedLibraries.Any(f => !string.IsNullOrWhiteSpace(f) && Matches(f)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public string GetProfileSlug()

@@ -611,16 +611,36 @@ public class EmbyPluginController : ControllerBase
             ? profiles.FirstOrDefault(p => string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase))
             : profiles.FirstOrDefault();
 
-        var (baseUrl, token, _, _) = profile != null
-            ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
-            : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+        var isSilo = profile?.GetEffectiveServerType() == RemoteServerType.Silo;
+        var streamTarget = profile != null
+            ? await client.ResolveStreamTargetAsync(profile, embyItemId, mediaSourceId, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        string targetUrl;
+        string activeToken;
+        string? siloProfileId = null;
+
+        if (streamTarget != null)
         {
-            return NotFound("Remote server not configured");
+            targetUrl = streamTarget.Value.Url;
+            activeToken = streamTarget.Value.Token;
+            siloProfileId = streamTarget.Value.SiloProfileId;
+        }
+        else
+        {
+            var (baseUrl, token, _, _) = profile != null
+                ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
+                : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
+            {
+                return NotFound("Remote server not configured");
+            }
+
+            targetUrl = client.GetDirectStreamUrl(baseUrl, embyItemId, token, profile?.GetEffectiveServerType(), mediaSourceId);
+            activeToken = token;
         }
 
-        var targetUrl = client.GetDirectStreamUrl(baseUrl, embyItemId, token, profile?.GetEffectiveServerType(), mediaSourceId);
-        if (!proxy && Config.UseDirectEmbyStreamUrls)
+        if (!proxy && !isSilo && Config.UseDirectEmbyStreamUrls)
         {
             if (profile != null && !await client.CheckServerHealthAsync(profile, cancellationToken).ConfigureAwait(false))
             {
@@ -636,6 +656,11 @@ public class EmbyPluginController : ControllerBase
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, targetUrl);
+                if (isSilo)
+                {
+                    SiloApiAdapter.PrepareHeaders(req, activeToken, siloProfileId);
+                }
+
                 if (Request.Headers.TryGetValue("Range", out var rangeHeader))
                 {
                     req.Headers.TryAddWithoutValidation("Range", rangeHeader.ToArray());
@@ -650,8 +675,23 @@ public class EmbyPluginController : ControllerBase
                     var refreshed = await client.EnsureAuthenticatedAsync(profile, null, cancellationToken, forceReauth: true).ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(refreshed.Token))
                     {
-                        targetUrl = client.GetDirectStreamUrl(refreshed.BaseUrl, embyItemId, refreshed.Token, profile.GetEffectiveServerType(), mediaSourceId);
-                        continue;
+                        if (isSilo)
+                        {
+                            var reTarget = await client.ResolveStreamTargetAsync(profile, embyItemId, mediaSourceId, cancellationToken).ConfigureAwait(false);
+                            if (reTarget != null)
+                            {
+                                targetUrl = reTarget.Value.Url;
+                                activeToken = reTarget.Value.Token;
+                                siloProfileId = reTarget.Value.SiloProfileId;
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            targetUrl = client.GetDirectStreamUrl(refreshed.BaseUrl, embyItemId, refreshed.Token, profile.GetEffectiveServerType(), mediaSourceId);
+                            activeToken = refreshed.Token;
+                            continue;
+                        }
                     }
                 }
                 break;

@@ -173,6 +173,12 @@ public class EmbyItemDto
     [JsonPropertyName("BackdropImageTags")]
     public List<string>? BackdropImageTags { get; set; }
 
+    [JsonIgnore]
+    public string? RemotePrimaryImageUrl { get; set; }
+
+    [JsonIgnore]
+    public string? RemoteBackdropImageUrl { get; set; }
+
     public string? GetProviderId(string key)
     {
         if (ProviderIds == null)
@@ -366,6 +372,9 @@ public class EmbyChapterDto
 {
     [JsonPropertyName("StartPositionTicks")]
     public long StartPositionTicks { get; set; }
+
+    [JsonIgnore]
+    public long? EndPositionTicks { get; set; }
 
     [JsonPropertyName("Name")]
     public string? Name { get; set; }
