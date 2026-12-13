@@ -131,11 +131,6 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
                 Url = client.GetBackdropImageUrl(baseUrl, embyId, token, serverType: srvType)
             });
         }
-                ProviderName = Name,
-                Type = ImageType.Backdrop,
-                Url = client.GetBackdropImageUrl(baseUrl, embyId, token)
-            });
-        }
 
         return list;
     }

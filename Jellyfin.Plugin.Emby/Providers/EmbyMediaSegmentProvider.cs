@@ -172,11 +172,6 @@ public class EmbyMediaSegmentProvider : IMediaSegmentProvider
                     result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Outro, StartTicks = c.StartPositionTicks, EndTicks = outroEnd });
                 }
             }
-                if (nextTick > c.StartPositionTicks)
-                {
-                    result.Add(new MediaSegmentDto { ItemId = itemId, Type = MediaSegmentType.Outro, StartTicks = c.StartPositionTicks, EndTicks = nextTick });
-                }
-            }
             else if (marker.Equals("Recap", StringComparison.OrdinalIgnoreCase) || name.Equals("Recap", StringComparison.OrdinalIgnoreCase))
             {
                 if (nextTick > c.StartPositionTicks)
