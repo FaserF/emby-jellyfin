@@ -106,7 +106,9 @@ public static class LocalLibraryMatcher
                     {
                         foreach (var loc in vf.Locations)
                         {
-                            if (!string.IsNullOrWhiteSpace(loc) && !loc.Contains("/emby", StringComparison.OrdinalIgnoreCase) && Directory.Exists(loc))
+                            if (!string.IsNullOrWhiteSpace(loc) &&
+                                !IsVirtualOrPluginStrmRoot(loc) &&
+                                Directory.Exists(loc))
                             {
                                 list.Add(loc);
                             }
@@ -132,6 +134,18 @@ public static class LocalLibraryMatcher
         }
 
         return list.ToList();
+    }
+
+    internal static bool IsVirtualOrPluginStrmRoot(string path)
+    {
+        var norm = path.Replace('\\', '/').TrimEnd('/');
+        return norm.Contains("/emby", StringComparison.OrdinalIgnoreCase) ||
+               norm.Contains("/animekai", StringComparison.OrdinalIgnoreCase) ||
+               norm.Contains("/streams", StringComparison.OrdinalIgnoreCase) ||
+               norm.Contains("/mediathek", StringComparison.OrdinalIgnoreCase) ||
+               norm.Contains("/youtube", StringComparison.OrdinalIgnoreCase) ||
+               norm.Contains("/crunchyroll", StringComparison.OrdinalIgnoreCase) ||
+               norm.Contains("/rezero", StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime CachedUtc, List<LocalMediaInfo> Items)> ScanCache = new(StringComparer.OrdinalIgnoreCase);

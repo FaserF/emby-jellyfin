@@ -36,7 +36,7 @@ public class EmbyChannel : IChannel, ISupportsLatestMedia, IRequiresMediaInfoCal
         _loggerFactory = loggerFactory;
     }
 
-    public string Name => "Emby Federation";
+    public string Name => "Media Federation";
     public string Description => "On-demand Movies & TV Series streamed directly from the federated Emby server.";
     public string DataVersion => "1.0.0";
     public string HomePageUrl => Config.EmbyServerUrl ?? string.Empty;

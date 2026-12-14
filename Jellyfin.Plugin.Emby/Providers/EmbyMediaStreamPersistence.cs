@@ -68,8 +68,27 @@ public class EmbyMediaStreamPersistence : ICustomMetadataProvider<Movie>, ICusto
             return ItemUpdateType.None;
         }
 
-        _mediaStreamRepository.SaveMediaStreams(item.Id, primary.MediaStreams.ToList(), cancellationToken);
+        _mediaStreamRepository.SaveMediaStreams(item.Id, NormalizeUniqueStreamIndices(primary.MediaStreams), cancellationToken);
         return ItemUpdateType.MetadataImport;
+    }
+
+    internal static List<MediaStream> NormalizeUniqueStreamIndices(IEnumerable<MediaStream> streams)
+    {
+        var used = new HashSet<int>();
+        var result = new List<MediaStream>();
+        foreach (var stream in streams)
+        {
+            var idx = stream.Index >= 0 ? stream.Index : 0;
+            while (!used.Add(idx))
+            {
+                idx++;
+            }
+
+            stream.Index = idx;
+            result.Add(stream);
+        }
+
+        return result;
     }
 
     public static async Task<int> BackfillMissingStreamsAsync(
@@ -112,7 +131,7 @@ public class EmbyMediaStreamPersistence : ICustomMetadataProvider<Movie>, ICusto
                     continue;
                 }
 
-                mediaStreamRepository.SaveMediaStreams(item.Id, primary.MediaStreams.ToList(), cancellationToken);
+                mediaStreamRepository.SaveMediaStreams(item.Id, NormalizeUniqueStreamIndices(primary.MediaStreams), cancellationToken);
                 updated++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

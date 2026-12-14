@@ -107,7 +107,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             changes = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, transferService: _transferService).ConfigureAwait(false);
         }
 
-        if (config.EnableSmartCrossSourceDedup && changes > 0)
+        if (config.EnableSmartCrossSourceDedup)
         {
             var localMovies = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies");
             var localSeries = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "tvshows", "/data/tv");
@@ -349,6 +349,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
             var seriesMap = new Dictionary<string, (string Path, bool IsMerged, HashSet<(int, int)> LocalVideos)>(StringComparer.OrdinalIgnoreCase);
             var activeSeriesDirs = new HashSet<string>(StringComparer.Ordinal);
+            var skippedSeriesIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             var seriesById = seriesList
                 .Where(s => !string.IsNullOrWhiteSpace(s.Id))
@@ -361,6 +362,10 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 episodesBySeriesId.TryGetValue(s.Id ?? string.Empty, out var sEpisodes);
                 if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && !profile.MatchesSeriesYearFilter(s, sEpisodes)))
                 {
+                    if (!string.IsNullOrWhiteSpace(s.Id))
+                    {
+                        skippedSeriesIds.Add(s.Id);
+                    }
                     continue;
                 }
 
@@ -435,7 +440,12 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
 
                 var sid = ep.SeriesId ?? string.Empty;
-                if (profile != null && !string.IsNullOrWhiteSpace(sid) && seriesById.TryGetValue(sid, out var parentSeries) && !profile.MatchesYearFilter(parentSeries.ProductionYear))
+                if (!string.IsNullOrWhiteSpace(sid) && skippedSeriesIds.Contains(sid))
+                {
+                    continue;
+                }
+
+                if (profile != null && !string.IsNullOrWhiteSpace(sid) && seriesById.TryGetValue(sid, out var parentSeries) && !profile.MatchesSeriesYearFilter(parentSeries))
                 {
                     continue;
                 }
@@ -525,6 +535,11 @@ public class SyncEmbyLibraryTask : IScheduledTask
             }
         }
 
+        if (profile != null && profile.MinReleaseYear > 0)
+        {
+            changes += PruneItemsBelowMinReleaseYear(moviesDir, tvDir, profile, logger);
+        }
+
         if (profile != null)
         {
             profile.LastSyncUtc = DateTime.UtcNow;
@@ -540,10 +555,10 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
     private static string BuildStrmContent(PluginConfiguration config, string baseUrl, string token, string embyItemId, EmbyServerProfile? profile = null)
     {
-        if (config.UseDirectEmbyStreamUrls)
+        var serverType = profile?.GetEffectiveServerType()
+            ?? (config.EmbyServerType != RemoteServerType.Auto ? config.EmbyServerType : config.EmbyDetectedServerType);
+        if (config.UseDirectEmbyStreamUrls && serverType != RemoteServerType.Silo)
         {
-            var serverType = profile?.GetEffectiveServerType()
-                ?? (config.EmbyServerType != RemoteServerType.Auto ? config.EmbyServerType : config.EmbyDetectedServerType);
             var prefix = EmbyServerProfile.GetApiPrefix(serverType);
             return $"{baseUrl.TrimEnd('/')}{prefix}/Videos/{Uri.EscapeDataString(embyItemId)}/stream?static=true&api_key={Uri.EscapeDataString(token)}\n";
         }
@@ -824,6 +839,114 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
 
         return false;
+    }
+
+    private static int PruneItemsBelowMinReleaseYear(string moviesDir, string tvDir, EmbyServerProfile profile, ILogger logger)
+    {
+        if (profile.MinReleaseYear <= 0)
+        {
+            return 0;
+        }
+
+        var removed = 0;
+        var yearRegex = new Regex(@"\((\d{4})\)", RegexOptions.Compiled);
+
+        if (Directory.Exists(moviesDir))
+        {
+            foreach (var dir in Directory.GetDirectories(moviesDir))
+            {
+                var year = ExtractDirectoryYear(dir, yearRegex, isSeries: false, out _);
+                if (!profile.MatchesYearFilter(year))
+                {
+                    try
+                    {
+                        Directory.Delete(dir, recursive: true);
+                        removed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogDebug(ex, "Could not prune old movie dir {Dir}", dir);
+                    }
+                }
+            }
+        }
+
+        if (Directory.Exists(tvDir))
+        {
+            foreach (var dir in Directory.GetDirectories(tvDir))
+            {
+                var year = ExtractDirectoryYear(dir, yearRegex, isSeries: true, out var isOngoing);
+                if (isOngoing)
+                {
+                    continue;
+                }
+
+                if (!profile.MatchesYearFilter(year))
+                {
+                    try
+                    {
+                        Directory.Delete(dir, recursive: true);
+                        removed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogDebug(ex, "Could not prune old series dir {Dir}", dir);
+                    }
+                }
+            }
+        }
+
+        if (removed > 0)
+        {
+            logger.LogInformation("Media Federation: Pruned {Count} items older than MinReleaseYear {MinYear} in '{Profile}'.", removed, profile.MinReleaseYear, profile.Name);
+        }
+
+        return removed;
+    }
+
+    private static int? ExtractDirectoryYear(string dir, Regex yearRegex, bool isSeries, out bool isOngoing)
+    {
+        isOngoing = false;
+        var dirName = Path.GetFileName(dir);
+        int? year = null;
+        var m = yearRegex.Match(dirName);
+        if (m.Success && int.TryParse(m.Groups[1].Value, out var parsedDirYear))
+        {
+            year = parsedDirYear;
+        }
+
+        try
+        {
+            var nfoPath = Path.Combine(dir, isSeries ? "tvshow.nfo" : "movie.nfo");
+            if (!File.Exists(nfoPath))
+            {
+                nfoPath = Directory.EnumerateFiles(dir, "*.nfo", SearchOption.TopDirectoryOnly).FirstOrDefault() ?? string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(nfoPath) && File.Exists(nfoPath))
+            {
+                var xml = File.ReadAllText(nfoPath);
+                if (isSeries && Regex.IsMatch(xml, @"<status>\s*(?:Continuing|Ongoing)\s*</status>", RegexOptions.IgnoreCase))
+                {
+                    isOngoing = true;
+                }
+
+                if (!year.HasValue)
+                {
+                    var ym = Regex.Match(xml, @"<year>\s*(\d{4})\s*</year>", RegexOptions.IgnoreCase);
+                    if (ym.Success && int.TryParse(ym.Groups[1].Value, out var parsedNfoYear))
+                    {
+                        year = parsedNfoYear;
+                    }
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore transient NFO read errors
+        }
+
+        return year;
     }
 
     private static bool TryMarkExternalId(HashSet<string> seen, string prefix, EmbyItemDto item)

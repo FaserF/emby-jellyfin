@@ -251,21 +251,68 @@ internal sealed class SiloApiAdapter
             return seasons.Select(s => MapSeason(s, parentId, profile.ServerId)).ToList();
         }
 
-        if (types.Any(t => t.Equals("Episode", StringComparison.OrdinalIgnoreCase)) && !string.IsNullOrWhiteSpace(parentId))
+        if (types.Any(t => t.Equals("Episode", StringComparison.OrdinalIgnoreCase)))
         {
-            var seasons = await GetSeasonsAsync(baseUrl, token, profile.SiloProfileId, parentId, cancellationToken).ConfigureAwait(false);
-            foreach (var season in seasons)
+            if (!string.IsNullOrWhiteSpace(parentId))
             {
-                var eps = await GetEpisodesAsync(baseUrl, token, profile.SiloProfileId, parentId, season.SeasonNumber, cancellationToken).ConfigureAwait(false);
-                foreach (var ep in eps)
+                var seasons = await GetSeasonsAsync(baseUrl, token, profile.SiloProfileId, parentId, cancellationToken).ConfigureAwait(false);
+                foreach (var season in seasons)
                 {
-                    if (seenIds.Add(ep.ContentId))
+                    var eps = await GetEpisodesAsync(baseUrl, token, profile.SiloProfileId, parentId, season.SeasonNumber, cancellationToken).ConfigureAwait(false);
+                    foreach (var ep in eps)
                     {
-                        results.Add(MapEpisode(ep, parentId, season.ContentId, profile.ServerId, baseUrl));
+                        if (seenIds.Add(ep.ContentId))
+                        {
+                            results.Add(MapEpisode(ep, parentId, season.ContentId, profile.ServerId, baseUrl));
+                        }
                     }
                 }
+
+                return limit.HasValue && results.Count > limit.Value ? results.Take(limit.Value).ToList() : results;
             }
 
+            // Bulk episode sync across all Silo series (used by SyncEmbyLibraryTask)
+            var allSeries = await GetItemsAsync(profile, baseUrl, token, "Series", null, searchTerm, null, cancellationToken).ConfigureAwait(false);
+            var eligibleSeries = allSeries
+                .Where(s => !string.IsNullOrWhiteSpace(s.Id) && profile.MatchesSeriesYearFilter(s))
+                .ToList();
+
+            var gate = new SemaphoreSlim(4, 4);
+            var lockObj = new object();
+            var tasks = eligibleSeries.Select(async series =>
+            {
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var seasons = await GetSeasonsAsync(baseUrl, token, profile.SiloProfileId, series.Id, cancellationToken).ConfigureAwait(false);
+                    foreach (var season in seasons)
+                    {
+                        var eps = await GetEpisodesAsync(baseUrl, token, profile.SiloProfileId, series.Id, season.SeasonNumber, cancellationToken).ConfigureAwait(false);
+                        lock (lockObj)
+                        {
+                            foreach (var ep in eps)
+                            {
+                                if (seenIds.Add(ep.ContentId))
+                                {
+                                    var mapped = MapEpisode(ep, series.Id, season.ContentId, profile.ServerId, baseUrl);
+                                    mapped.SeriesName = series.Name;
+                                    results.Add(mapped);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug(ex, "Silo episode fetch failed for series {SeriesId} ({Title})", series.Id, series.Name);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+
+            await Task.WhenAll(tasks).ConfigureAwait(false);
             return limit.HasValue && results.Count > limit.Value ? results.Take(limit.Value).ToList() : results;
         }
 

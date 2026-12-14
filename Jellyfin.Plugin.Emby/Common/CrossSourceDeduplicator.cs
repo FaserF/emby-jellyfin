@@ -133,7 +133,7 @@ public static class CrossSourceDeduplicator
                     continue;
                 }
 
-                var keys = ExtractIdentityKeys(Path.GetFileName(dir), isMovie: true);
+                var keys = ExtractIdentityKeys(dir, isMovie: true);
                 var score = ScoreDirectoryNfo(dir);
                 (string Dir, SourceTier Tier, int Score)? existing = null;
                 foreach (var k in keys)
@@ -241,7 +241,7 @@ public static class CrossSourceDeduplicator
             foreach (var dir in Directory.GetDirectories(tier.TvDir))
             {
                 var dirName = Path.GetFileName(dir);
-                var keys = ExtractIdentityKeys(dirName, isMovie: false);
+                var keys = ExtractIdentityKeys(dir, isMovie: false);
                 if (keys.Count == 0)
                 {
                     continue;
@@ -388,9 +388,58 @@ public static class CrossSourceDeduplicator
         return map;
     }
 
-    private static List<string> ExtractIdentityKeys(string folderName, bool isMovie)
+    private static readonly Regex NfoTmdbRegex = new(@"<(?:tmdbid|uniqueid[^>]+type=""tmdb""[^>]*)>\s*(\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoTvdbRegex = new(@"<(?:tvdbid|uniqueid[^>]+type=""tvdb""[^>]*)>\s*(\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoImdbRegex = new(@"<(?:imdbid|imdb|uniqueid[^>]+type=""imdb""[^>]*)>\s*(tt\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoTitleRegex = new(@"<(?:title|originaltitle)>\s*([^<]+?)\s*</(?:title|originaltitle)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static string NormalizeDedupTitle(string title)
     {
-        var keys = new List<string>();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return string.Empty;
+        }
+
+        // Collapse apostrophes first so "God's" matches "gods"
+        var collapsed = title.Replace("'", string.Empty).Replace("\u2019", string.Empty);
+        return LocalLibraryMatcher.NormalizeTitle(collapsed);
+    }
+
+    private static void AddTitleKeys(HashSet<string> keys, string rawTitle, bool isMovie, string? year)
+    {
+        var withoutTags = BracketTagRegex.Replace(rawTitle, string.Empty).Trim();
+        var yearMatch = YearSuffixRegex.Match(withoutTags);
+        var effectiveYear = !string.IsNullOrWhiteSpace(year) ? year : (yearMatch.Success ? yearMatch.Groups[1].Value : null);
+        var titleOnly = YearSuffixRegex.Replace(withoutTags, string.Empty).Trim();
+        var normTitle = NormalizeDedupTitle(titleOnly);
+
+        if (!string.IsNullOrWhiteSpace(normTitle))
+        {
+            if (isMovie && !string.IsNullOrWhiteSpace(effectiveYear))
+            {
+                keys.Add($"title:{normTitle}:{effectiveYear}");
+            }
+            keys.Add($"title:{normTitle}");
+        }
+
+        // Also emit prefix before trailing " - Subtitle" when title has multiple dash segments (e.g. "Konosuba - God's Blessing... - Legend of Crimson")
+        var lastDash = titleOnly.LastIndexOf(" - ", StringComparison.Ordinal);
+        if (lastDash > 10)
+        {
+            var prefix = NormalizeDedupTitle(titleOnly[..lastDash]);
+            if (prefix.Length >= 10)
+            {
+                keys.Add($"title:{prefix}");
+            }
+        }
+    }
+
+    private static List<string> ExtractIdentityKeys(string dirPathOrFolderName, bool isMovie)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var isExistingDir = Directory.Exists(dirPathOrFolderName);
+        var folderName = isExistingDir ? Path.GetFileName(dirPathOrFolderName) : dirPathOrFolderName;
+
         var tmdb = TmdbTagRegex.Match(folderName);
         if (tmdb.Success) keys.Add($"tmdb:{tmdb.Groups[1].Value}");
         var tvdb = TvdbTagRegex.Match(folderName);
@@ -398,21 +447,43 @@ public static class CrossSourceDeduplicator
         var imdb = ImdbTagRegex.Match(folderName);
         if (imdb.Success) keys.Add($"imdb:{imdb.Groups[1].Value.ToLowerInvariant()}");
 
-        var withoutTags = BracketTagRegex.Replace(folderName, string.Empty).Trim();
-        var yearMatch = YearSuffixRegex.Match(withoutTags);
-        var titleOnly = YearSuffixRegex.Replace(withoutTags, string.Empty).Trim();
-        var normTitle = LocalLibraryMatcher.NormalizeTitle(titleOnly);
+        var yearMatch = YearSuffixRegex.Match(BracketTagRegex.Replace(folderName, string.Empty).Trim());
+        var year = yearMatch.Success ? yearMatch.Groups[1].Value : null;
+        AddTitleKeys(keys, folderName, isMovie, year);
 
-        if (!string.IsNullOrWhiteSpace(normTitle))
+        if (isExistingDir)
         {
-            if (isMovie && yearMatch.Success)
+            try
             {
-                keys.Add($"title:{normTitle}:{yearMatch.Groups[1].Value}");
+                var nfoFile = Path.Combine(dirPathOrFolderName, isMovie ? "movie.nfo" : "tvshow.nfo");
+                if (!File.Exists(nfoFile))
+                {
+                    nfoFile = Directory.EnumerateFiles(dirPathOrFolderName, "*.nfo", SearchOption.TopDirectoryOnly).FirstOrDefault() ?? string.Empty;
+                }
+
+                if (!string.IsNullOrWhiteSpace(nfoFile) && File.Exists(nfoFile))
+                {
+                    var xml = File.ReadAllText(nfoFile);
+                    var nTmdb = NfoTmdbRegex.Match(xml);
+                    if (nTmdb.Success) keys.Add($"tmdb:{nTmdb.Groups[1].Value}");
+                    var nTvdb = NfoTvdbRegex.Match(xml);
+                    if (nTvdb.Success) keys.Add($"tvdb:{nTvdb.Groups[1].Value}");
+                    var nImdb = NfoImdbRegex.Match(xml);
+                    if (nImdb.Success) keys.Add($"imdb:{nImdb.Groups[1].Value.ToLowerInvariant()}");
+
+                    foreach (Match tm in NfoTitleRegex.Matches(xml))
+                    {
+                        AddTitleKeys(keys, tm.Groups[1].Value, isMovie, year);
+                    }
+                }
             }
-            keys.Add($"title:{normTitle}");
+            catch
+            {
+                // Ignore transient NFO read errors
+            }
         }
 
-        return keys;
+        return keys.ToList();
     }
 
     private static void DeleteStrmAndNfo(string strmPath, ILogger? logger)

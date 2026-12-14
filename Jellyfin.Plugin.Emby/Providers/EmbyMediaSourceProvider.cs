@@ -102,8 +102,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             foreach (var embySource in embySources)
             {
                 var container = !string.IsNullOrWhiteSpace(embySource.Container) ? embySource.Container : "mkv";
-                var isDirectPlayContainer = true;
-
+                var isSilo = profile?.GetEffectiveServerType() == RemoteServerType.Silo;
                 var mediaSourceIdArg = sourceIndex > 0 && !string.IsNullOrWhiteSpace(embySource.Id) ? embySource.Id : null;
                 var queryParts = new List<string>();
                 if (profile != null && !string.IsNullOrWhiteSpace(profile.Id))
@@ -115,12 +114,41 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                     queryParts.Add($"mediaSourceId={Uri.EscapeDataString(mediaSourceIdArg)}");
                 }
                 var profileQuery = queryParts.Count > 0 ? $"?{string.Join("&", queryParts)}" : string.Empty;
-                // Always route through the local plugin stream endpoint so 401 re-auth and offline 503 handling work cleanly
-                var streamUrl = $"http://127.0.0.1:8096/api/embyPlugin/stream/{embyId}/stream.{container}{profileQuery}";
+
+                string streamUrl;
+                bool isDirectPlayContainer;
+                if (!isSilo && config.UseDirectEmbyStreamUrls)
+                {
+                    streamUrl = client.GetDirectStreamUrl(baseUrl, embyId, token, profile?.GetEffectiveServerType(), mediaSourceIdArg);
+                    isDirectPlayContainer = true;
+                }
+                else if (!string.IsNullOrWhiteSpace(config.PublicServerUrl))
+                {
+                    streamUrl = $"{config.PublicServerUrl.TrimEnd('/')}/api/embyPlugin/stream/{embyId}/stream.{container}{profileQuery}";
+                    isDirectPlayContainer = true;
+                }
+                else
+                {
+                    // Localhost proxy URL cannot be direct-played by remote clients; let Jellyfin direct-stream/remux server-side
+                    streamUrl = $"http://127.0.0.1:8096/api/embyPlugin/stream/{embyId}/stream.{container}{profileQuery}";
+                    isDirectPlayContainer = false;
+                }
 
                 var streams = new List<MediaStream>();
+                var usedStreamIndices = new HashSet<int>();
+                var apiPrefix = profile?.GetApiPrefix() ?? "/emby";
                 int? defaultAudioIdx = null;
                 int? defaultSubIdx = null;
+
+                int AllocateUniqueIndex(int preferred)
+                {
+                    var idx = preferred >= 0 ? preferred : 0;
+                    while (!usedStreamIndices.Add(idx))
+                    {
+                        idx++;
+                    }
+                    return idx;
+                }
 
                 if (embySource.MediaStreams != null && embySource.MediaStreams.Count > 0)
                 {
@@ -128,11 +156,12 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                     {
                         if (string.Equals(es.Type, "Video", StringComparison.OrdinalIgnoreCase))
                         {
+                            var streamIdx = AllocateUniqueIndex(es.Index);
                             var videoTitle = es.DisplayTitle ?? es.Title ?? $"{es.Height ?? 1080}p {(es.Codec ?? "H264").ToUpperInvariant()}";
                             streams.Add(new MediaStream
                             {
                                 Type = MediaStreamType.Video,
-                                Index = es.Index,
+                                Index = streamIdx,
                                 Codec = !string.IsNullOrWhiteSpace(es.Codec) ? es.Codec : "h264",
                                 Width = es.Width ?? 1920,
                                 Height = es.Height ?? 1080,
@@ -150,9 +179,10 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                         }
                         else if (string.Equals(es.Type, "Audio", StringComparison.OrdinalIgnoreCase))
                         {
+                            var streamIdx = AllocateUniqueIndex(es.Index);
                             if (defaultAudioIdx == null || es.IsDefault)
                             {
-                                defaultAudioIdx = es.Index;
+                                defaultAudioIdx = streamIdx;
                             }
 
                             var channelDesc = es.Channels switch
@@ -172,7 +202,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                             streams.Add(new MediaStream
                             {
                                 Type = MediaStreamType.Audio,
-                                Index = es.Index,
+                                Index = streamIdx,
                                 Codec = !string.IsNullOrWhiteSpace(es.Codec) ? es.Codec : "aac",
                                 Channels = es.Channels ?? 2,
                                 ChannelLayout = es.ChannelLayout,
@@ -186,13 +216,16 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                         }
                         else if (string.Equals(es.Type, "Subtitle", StringComparison.OrdinalIgnoreCase))
                         {
+                            var streamIdx = AllocateUniqueIndex(es.Index);
                             if (defaultSubIdx == null && es.IsDefault)
                             {
-                                defaultSubIdx = es.Index;
+                                defaultSubIdx = streamIdx;
                             }
 
                             var isExt = es.IsExternal;
-                            var subUrl = $"{baseUrl.TrimEnd('/')}/emby/Videos/{Uri.EscapeDataString(embyId)}/{Uri.EscapeDataString(embySource.Id ?? embyId)}/Subtitles/{es.Index}/Stream.{es.Codec ?? "srt"}?api_key={Uri.EscapeDataString(token)}";
+                            var subUrl = isSilo
+                                ? null
+                                : $"{baseUrl.TrimEnd('/')}{apiPrefix}/Videos/{Uri.EscapeDataString(embyId)}/{Uri.EscapeDataString(embySource.Id ?? embyId)}/Subtitles/{es.Index}/Stream.{es.Codec ?? "srt"}?api_key={Uri.EscapeDataString(token)}";
 
                             var isTextSub = es.IsTextSubtitleStream ||
                                             string.Equals(es.Codec, "subrip", StringComparison.OrdinalIgnoreCase) ||
@@ -202,14 +235,14 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                             streams.Add(new MediaStream
                             {
                                 Type = MediaStreamType.Subtitle,
-                                Index = es.Index,
+                                Index = streamIdx,
                                 Codec = !string.IsNullOrWhiteSpace(es.Codec) ? es.Codec : "subrip",
                                 Language = es.Language ?? "und",
                                 Title = es.DisplayTitle ?? es.Title ?? (es.Language != null ? $"{es.Language.ToUpperInvariant()} (Subtitle)" : "Subtitle"),
                                 IsDefault = es.IsDefault,
                                 IsForced = es.IsForced,
                                 IsExternal = isExt,
-                                DeliveryMethod = isExt || isTextSub
+                                DeliveryMethod = !string.IsNullOrWhiteSpace(subUrl) && (isExt || isTextSub)
                                     ? MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.External
                                     : MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.Embed,
                                 DeliveryUrl = subUrl
@@ -292,42 +325,6 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
 
                 resultSources.Add(source);
                 sourceIndex++;
-            }
-
-            if (_coordinator != null && _coordinator.GetOrderedProfiles().Count > 1)
-            {
-                var tmdb = item.ProviderIds.TryGetValue("Tmdb", out var tv) ? tv : embyItem?.GetProviderId("Tmdb");
-                var tvdb = item.ProviderIds.TryGetValue("Tvdb", out var tvv) ? tvv : embyItem?.GetProviderId("Tvdb");
-                var imdb = item.ProviderIds.TryGetValue("Imdb", out var iv) ? iv : embyItem?.GetProviderId("Imdb");
-                var embyType = item is Episode ? "Episode" : "Movie";
-                var extraMatches = await _coordinator.FindMatchingItemsAcrossServersAsync(embyType, tmdb, tvdb, imdb, cancellationToken).ConfigureAwait(false);
-                foreach (var (srvProfile, altItem, altBaseUrl, altToken) in extraMatches)
-                {
-                    if (string.Equals(altBaseUrl.TrimEnd('/'), baseUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    var altUrl = config.UseDirectEmbyStreamUrls
-                        ? client.GetDirectStreamUrl(altBaseUrl, altItem.Id, altToken, srvProfile.GetEffectiveServerType())
-                        : $"http://127.0.0.1:8096/api/embyPlugin/stream/{altItem.Id}/stream.mkv?profileId={Uri.EscapeDataString(srvProfile.Id)}";
-                    resultSources.Add(new MediaSourceInfo
-                    {
-                        Id = $"{item.Id:N}_{sourceIndex++}",
-                        Name = $"[{srvProfile.Name}] {altItem.Name}",
-                        Path = altUrl,
-                        Protocol = MediaProtocol.Http,
-                        Container = altItem.MediaSources?.FirstOrDefault()?.Container ?? "mkv",
-                        Size = altItem.MediaSources?.FirstOrDefault()?.Size,
-                        Bitrate = altItem.MediaSources?.FirstOrDefault()?.Bitrate,
-                        IsRemote = true,
-                        SupportsDirectPlay = true,
-                        SupportsDirectStream = true,
-                        SupportsTranscoding = true,
-                        SupportsProbing = false,
-                        RunTimeTicks = altItem.RunTimeTicks ?? item.RunTimeTicks
-                    });
-                }
             }
 
             _sourceCache[cacheKey] = (resultSources, DateTime.UtcNow);
