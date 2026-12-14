@@ -225,10 +225,10 @@ public class ClearEmbyIDsTask : IScheduledTask
         _logger = logger;
     }
 
-    public string Name => "Clear Emby Provider IDs";
+    public string Name => "Clear Federated Provider IDs";
     public string Key => "ClearEmbyIDsTask";
-    public string Description => "Removes all Emby external provider IDs from Series, Seasons, Episodes, and Movies.";
-    public string Category => "Emby Federation";
+    public string Description => "Removes all federated external provider IDs from Series, Seasons, Episodes, and Movies.";
+    public string Category => "Media Federation";
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 
