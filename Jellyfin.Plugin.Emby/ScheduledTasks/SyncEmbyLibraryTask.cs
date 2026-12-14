@@ -724,6 +724,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     {
                         !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)",
                         !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)",
+                        "Filme",
+                        "Serien",
                         "Dexter",
                         "AnimeKai"
                     };

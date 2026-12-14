@@ -40,7 +40,8 @@ public static class CrossSourceDeduplicator
             return new DedupSummary(0, 0, 0, 0);
         }
 
-        var (removedMovies, removedMovieDirs) = DeduplicateMovies(tiers, logger);
+        var qualityLanguageFirst = !string.Equals(config.DedupPriorityMode, "ServerPriorityFirst", StringComparison.OrdinalIgnoreCase);
+        var (removedMovies, removedMovieDirs) = DeduplicateMovies(tiers, qualityLanguageFirst, logger);
         var (removedEps, mergedEps, removedTvDirs) = DeduplicateAndMergeSeries(tiers, logger);
         var summary = new DedupSummary(removedMovies, removedEps, mergedEps, removedMovieDirs + removedTvDirs);
 
@@ -84,7 +85,7 @@ public static class CrossSourceDeduplicator
             tiers.Add(new SourceTier(profile.Name, Math.Max(1, profile.Priority), mDir, tDir, IsReadOnly: false));
         }
 
-        // Lowest Tier: StreamHub (.strm)
+        // Lowest Tier: StreamHub (.strm) — AnimeKai + Dexter/Streams
         if (!string.IsNullOrWhiteSpace(streamHubRoot))
         {
             tiers.Add(new SourceTier(
@@ -92,6 +93,17 @@ public static class CrossSourceDeduplicator
                 int.MaxValue,
                 Path.Combine(streamHubRoot, "movies"),
                 Path.Combine(streamHubRoot, "tv"),
+                IsReadOnly: false));
+        }
+
+        var dexterRoot = "/data/streams/dexter";
+        if (Directory.Exists(dexterRoot))
+        {
+            tiers.Add(new SourceTier(
+                "StreamHub-Dexter",
+                int.MaxValue,
+                Path.Combine(dexterRoot, "movies"),
+                Path.Combine(dexterRoot, "tv"),
                 IsReadOnly: false));
         }
 
@@ -109,7 +121,7 @@ public static class CrossSourceDeduplicator
         return normPath.StartsWith(normHub, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static (int RemovedMovies, int RemovedDirs) DeduplicateMovies(List<SourceTier> tiers, ILogger? logger)
+    private static (int RemovedMovies, int RemovedDirs) DeduplicateMovies(List<SourceTier> tiers, bool qualityLanguageFirst, ILogger? logger)
     {
         var seenMovies = new Dictionary<string, (string Dir, SourceTier Tier, int Score)>(StringComparer.OrdinalIgnoreCase);
         var removedMovies = 0;
@@ -147,17 +159,20 @@ public static class CrossSourceDeduplicator
 
                 if (existing.HasValue)
                 {
-                    if (existing.Value.Tier.Priority == tier.Priority &&
-                        !existing.Value.Tier.IsReadOnly &&
+                    var canReplaceExisting = !existing.Value.Tier.IsReadOnly &&
+                        Directory.Exists(existing.Value.Dir) &&
                         score > existing.Value.Score &&
-                        Directory.Exists(existing.Value.Dir))
+                        (qualityLanguageFirst || existing.Value.Tier.Priority == tier.Priority);
+
+                    if (canReplaceExisting)
                     {
                         try
                         {
                             Directory.Delete(existing.Value.Dir, recursive: true);
                             removedMovies++;
                             removedDirs++;
-                            logger?.LogInformation("Dedup: replaced lower-quality/language same-tier movie '{OldDir}' with '{NewDir}' in {Tier}", Path.GetFileName(existing.Value.Dir), Path.GetFileName(dir), tier.Name);
+                            logger?.LogInformation("Dedup: replaced lower-quality/language movie '{OldDir}' ({OldTier}, score={OldScore}) with '{NewDir}' ({NewTier}, score={NewScore})",
+                                Path.GetFileName(existing.Value.Dir), existing.Value.Tier.Name, existing.Value.Score, Path.GetFileName(dir), tier.Name, score);
                         }
                         catch (Exception ex)
                         {

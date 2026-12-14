@@ -46,10 +46,10 @@ public sealed class EmbyApiClient : IDisposable
 
         var targetType = profile?.GetEffectiveServerType() ?? GetLegacyServerType();
         var clientName = targetType == RemoteServerType.Emby ? "Emby Web" : "Jellyfin Web";
-        var clientVersion = targetType == RemoteServerType.Emby ? "4.8.10.0" : "10.10.3";
+        var clientVersion = targetType == RemoteServerType.Emby ? "4.8.11.0" : "10.10.7";
         var deviceId = BuildStableDeviceId(profile?.Id ?? "default");
 
-        var authHeader = $"MediaBrowser Client=\"{clientName}\", Device=\"Chrome Windows\", DeviceId=\"{deviceId}\", Version=\"{clientVersion}\"";
+        var authHeader = $"MediaBrowser Client=\"{clientName}\", Device=\"Chrome\", DeviceId=\"{deviceId}\", Version=\"{clientVersion}\"";
         req.Headers.TryAddWithoutValidation("User-Agent", ua);
         req.Headers.TryAddWithoutValidation("Accept", "application/json");
         req.Headers.TryAddWithoutValidation("X-Emby-Authorization", authHeader);

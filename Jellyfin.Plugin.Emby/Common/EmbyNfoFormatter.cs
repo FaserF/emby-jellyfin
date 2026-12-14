@@ -70,7 +70,7 @@ public static class EmbyNfoFormatter
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex GenericEpisodeOverviewRegex = new(
-        @"^(?:(?:Episode|Folge|Ep\.?|Part)\s*\d+(?:\s+(?:of|von)\s+\d+)?\.?|No\s+(?:description|overview|synopsis)\s*(?:available)?\.?|Overview\s+not\s+available\.?|Source:\s*\S+)$",
+        @"^(?:(?:Episode|Folge|Ep\.?|Part)\s*\d+(?:\s+(?:of|von)\s+\d+)?\.?|No\s+(?:description|overview|synopsis|summary)\s*(?:available)?\.?|Overview\s+not\s+available\.?|TBA\.?|To\s+be\s+announced\.?|Coming\s+soon\.?|Source:\s*\S+)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex HtmlBreakTagRegex = new(
@@ -96,7 +96,13 @@ public static class EmbyNfoFormatter
             return string.Empty;
         }
 
+        // Decode up to 2 passes to catch double-encoded HTML tags like &amp;lt;br&amp;gt;
         var decoded = WebUtility.HtmlDecode(raw);
+        if (decoded.Contains("&lt;", StringComparison.OrdinalIgnoreCase) || decoded.Contains("&gt;", StringComparison.OrdinalIgnoreCase))
+        {
+            decoded = WebUtility.HtmlDecode(decoded);
+        }
+
         var withBreaks = HtmlBreakTagRegex.Replace(decoded, "\n");
         var stripped = HtmlTagRegex.Replace(withBreaks, string.Empty);
         var normalizedLines = stripped
