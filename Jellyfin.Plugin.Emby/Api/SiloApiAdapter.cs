@@ -277,7 +277,7 @@ internal sealed class SiloApiAdapter
                 .Where(s => !string.IsNullOrWhiteSpace(s.Id) && profile.MatchesSeriesYearFilter(s))
                 .ToList();
 
-            var gate = new SemaphoreSlim(4, 4);
+            var gate = new SemaphoreSlim(8, 8);
             var lockObj = new object();
             var tasks = eligibleSeries.Select(async series =>
             {

@@ -106,43 +106,75 @@ public class EmbyMediaStreamPersistence : ICustomMetadataProvider<Movie>, ICusto
             Recursive = true
         });
 
-        var updated = 0;
+        // Bound backfill per sync run so library syncs never stall for 30+ minutes on large remote libraries
+        const int maxPerRun = 60;
+        var deadline = DateTime.UtcNow.AddSeconds(45);
+        var candidates = new List<BaseItem>(maxPerRun);
         foreach (var item in items)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (candidates.Count >= maxPerRun)
+            {
+                break;
+            }
+
             var embyId = EmbyIdKeys.GetItemId(item.ProviderIds) ?? EmbyIdKeys.ExtractItemIdFromPath(item.Path);
             if (string.IsNullOrWhiteSpace(embyId))
             {
                 continue;
             }
 
+            var existing = mediaSourceManager.GetMediaStreams(item.Id);
+            if (existing.Any(s => s.Type == MediaStreamType.Video && (s.Width ?? 0) > 0))
+            {
+                continue;
+            }
+
+            candidates.Add(item);
+        }
+
+        var updated = 0;
+        using var gate = new SemaphoreSlim(6, 6);
+        var tasks = candidates.Select(async item =>
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                return;
+            }
+
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                var existing = mediaSourceManager.GetMediaStreams(item.Id);
-                if (existing.Any(s => s.Type == MediaStreamType.Video && (s.Width ?? 0) > 0))
+                if (DateTime.UtcNow >= deadline)
                 {
-                    continue;
+                    return;
                 }
 
                 var sources = await provider.GetMediaSources(item, cancellationToken).ConfigureAwait(false);
                 var primary = sources.FirstOrDefault();
                 if (primary?.MediaStreams == null || primary.MediaStreams.Count == 0)
                 {
-                    continue;
+                    return;
                 }
 
                 mediaStreamRepository.SaveMediaStreams(item.Id, NormalizeUniqueStreamIndices(primary.MediaStreams), cancellationToken);
-                updated++;
+                Interlocked.Increment(ref updated);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogDebug(ex, "Skipping stream backfill for item {ItemId} due to transient error", item.Id);
             }
-        }
+            finally
+            {
+                gate.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
 
         if (updated > 0)
         {
-            logger.LogInformation("Emby Federation: Persisted MediaStreams for {Count} federated .strm items.", updated);
+            logger.LogInformation("Media Federation: Persisted MediaStreams for {Count} federated .strm items (batch cap {Cap}).", updated, maxPerRun);
         }
 
         return updated;
