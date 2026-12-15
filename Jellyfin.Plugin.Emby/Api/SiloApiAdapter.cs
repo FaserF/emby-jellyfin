@@ -319,6 +319,10 @@ internal sealed class SiloApiAdapter
         var libraries = await GetLibrariesAsync(profile, baseUrl, token, cancellationToken).ConfigureAwait(false);
         var wantMovies = types.Any(t => t.Equals("Movie", StringComparison.OrdinalIgnoreCase));
         var wantSeries = types.Any(t => t.Equals("Series", StringComparison.OrdinalIgnoreCase));
+        var allowedLangs = profile.GetAllowedAudioLanguagesSet();
+        var excludedOrigLangs = profile.GetExcludedOriginalLanguagesSet();
+        var excludedGenres = profile.GetExcludedGenresSet();
+        var rawCatalogItems = new List<SiloCatalogItemDto>();
 
         foreach (var lib in libraries)
         {
@@ -368,13 +372,18 @@ internal sealed class SiloApiAdapter
 
                     if (seenIds.Add(item.ContentId))
                     {
-                        results.Add(MapCatalogItem(item, profile.ServerId, baseUrl));
+                        rawCatalogItems.Add(item);
                     }
 
-                    if (limit.HasValue && results.Count >= limit.Value)
+                    if (allowedLangs.Count == 0 && limit.HasValue && rawCatalogItems.Count >= limit.Value)
                     {
-                        return results;
+                        break;
                     }
+                }
+
+                if (allowedLangs.Count == 0 && limit.HasValue && rawCatalogItems.Count >= limit.Value)
+                {
+                    break;
                 }
 
                 cursor = page.Page?.HasMore == true ? page.Page.NextCursor : null;
@@ -382,7 +391,178 @@ internal sealed class SiloApiAdapter
             while (!string.IsNullOrWhiteSpace(cursor));
         }
 
+        if (allowedLangs.Count == 0 && excludedOrigLangs.Count == 0 && excludedGenres.Count == 0)
+        {
+            foreach (var item in rawCatalogItems)
+            {
+                results.Add(MapCatalogItem(item, profile.ServerId, baseUrl));
+                if (limit.HasValue && results.Count >= limit.Value)
+                {
+                    break;
+                }
+            }
+            return results;
+        }
+
+        var filteredCount = 0;
+        var probeGate = new SemaphoreSlim(8, 8);
+        var keepFlags = new bool[rawCatalogItems.Count];
+        var probeTasks = rawCatalogItems.Select(async (item, idx) =>
+        {
+            if (IsExcludedByLanguageOrGenre(item, excludedOrigLangs, excludedGenres))
+            {
+                return;
+            }
+
+            if (allowedLangs.Count == 0)
+            {
+                keepFlags[idx] = true;
+                return;
+            }
+
+            var origNorm = EmbyServerProfile.NormalizeLanguageCode(item.OriginalLanguage);
+            if (!string.IsNullOrWhiteSpace(origNorm) && allowedLangs.Contains(origNorm))
+            {
+                keepFlags[idx] = true;
+                return;
+            }
+
+            var watchId = item.ContentId;
+            if (string.Equals(item.Type, "series", StringComparison.OrdinalIgnoreCase))
+            {
+                watchId = item.PlayContentId;
+            }
+
+            await probeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (string.IsNullOrWhiteSpace(watchId) && string.Equals(item.Type, "series", StringComparison.OrdinalIgnoreCase))
+                {
+                    var seasons = await GetSeasonsAsync(baseUrl, token, profile.SiloProfileId, item.ContentId, cancellationToken).ConfigureAwait(false);
+                    var firstSeason = seasons.OrderBy(s => s.SeasonNumber).FirstOrDefault(s => s.SeasonNumber > 0) ?? seasons.FirstOrDefault();
+                    if (firstSeason != null)
+                    {
+                        var eps = await GetEpisodesAsync(baseUrl, token, profile.SiloProfileId, item.ContentId, firstSeason.SeasonNumber, cancellationToken).ConfigureAwait(false);
+                        watchId = eps.FirstOrDefault()?.ContentId;
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(watchId))
+                {
+                    return;
+                }
+
+                keepFlags[idx] = await HasAllowedAudioTrackAsync(baseUrl, token, profile.SiloProfileId, watchId, allowedLangs, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                probeGate.Release();
+            }
+        });
+
+        await Task.WhenAll(probeTasks).ConfigureAwait(false);
+        for (var i = 0; i < rawCatalogItems.Count; i++)
+        {
+            if (keepFlags[i])
+            {
+                results.Add(MapCatalogItem(rawCatalogItems[i], profile.ServerId, baseUrl));
+                if (limit.HasValue && results.Count >= limit.Value)
+                {
+                    break;
+                }
+            }
+            else
+            {
+                filteredCount++;
+            }
+        }
+
+        if (filteredCount > 0)
+        {
+            _logger.LogInformation("Silo language filter ({Allowed}): kept {Kept}, excluded {Excluded} items.",
+                profile.AllowedAudioLanguages, results.Count, filteredCount);
+        }
+
         return results;
+    }
+
+    private static bool IsExcludedByLanguageOrGenre(
+        SiloCatalogItemDto item,
+        HashSet<string> excludedOrigLangs,
+        HashSet<string> excludedGenres)
+    {
+        if (excludedOrigLangs.Count > 0)
+        {
+            var origNorm = EmbyServerProfile.NormalizeLanguageCode(item.OriginalLanguage);
+            if (!string.IsNullOrWhiteSpace(origNorm) && excludedOrigLangs.Contains(origNorm))
+            {
+                return true;
+            }
+        }
+
+        if (excludedGenres.Count > 0 && item.Genres != null)
+        {
+            foreach (var g in item.Genres)
+            {
+                if (excludedGenres.Any(ex => g.Contains(ex, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<bool> HasAllowedAudioTrackAsync(
+        string baseUrl,
+        string token,
+        string? siloProfileId,
+        string watchContentId,
+        HashSet<string> allowedLangs,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/watch/{Uri.EscapeDataString(watchContentId)}");
+            PrepareHeaders(req, token, siloProfileId);
+            using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return false;
+            }
+
+            var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var watch = JsonSerializer.Deserialize<SiloWatchResponseDto>(json, _jsonOpts);
+            if (watch?.Versions == null || watch.Versions.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var version in watch.Versions)
+            {
+                if (version.AudioTracks == null)
+                {
+                    continue;
+                }
+
+                foreach (var track in version.AudioTracks)
+                {
+                    var norm = EmbyServerProfile.NormalizeLanguageCode(track.Language);
+                    if (!string.IsNullOrWhiteSpace(norm) && allowedLangs.Contains(norm))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Silo audio-track probe failed for {WatchId}", watchContentId);
+            return false;
+        }
     }
 
     public async Task<EmbyItemDto?> GetItemAsync(

@@ -165,4 +165,57 @@ public class CrossSourceDeduplicatorTests : IDisposable
             Directory.Delete(temp, recursive: true);
         }
     }
+
+    [Fact]
+    public void Run_DeduplicatesHtmlEncodedFrierenTitleAndRemovesTrailerOnlySeriesDir()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "dedup_html_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var localTv = Path.Combine(temp, "local_tv");
+            var embyRoot = Path.Combine(temp, "emby");
+            var blessedSeries = Path.Combine(embyRoot, "profiles", "blessed", "tv", "Frieren - Beyond Journey's End (2025) [tvdbid-424536]");
+            var localFrieren = Path.Combine(localTv, "Frieren Beyond Journeys End (2023)");
+            var trailerOnlySeries = Path.Combine(embyRoot, "profiles", "secondary", "tv", "Dexter (2006) [tmdbid-1405]");
+
+            Directory.CreateDirectory(Path.Combine(localFrieren, "Season 01"));
+            File.WriteAllText(Path.Combine(localFrieren, "tvshow.nfo"), "<tvshow><title>Frieren Beyond Journeys End</title></tvshow>");
+            File.WriteAllText(Path.Combine(localFrieren, "Season 01", "S01E01.mkv"), "real");
+
+            Directory.CreateDirectory(Path.Combine(blessedSeries, "Season 01"));
+            File.WriteAllText(Path.Combine(blessedSeries, "tvshow.nfo"), "<tvshow><title>Frieren: Beyond Journey&#39;s End</title></tvshow>");
+            File.WriteAllText(Path.Combine(blessedSeries, "Season 01", "S01E01.strm"), "http://blessed/s01e01");
+
+            Directory.CreateDirectory(Path.Combine(localTv, "Dexter (2006)"));
+            Directory.CreateDirectory(Path.Combine(localTv, "Dexter (2006)", "Season 01"));
+            File.WriteAllText(Path.Combine(localTv, "Dexter (2006)", "Season 01", "S01E01.mkv"), "real");
+
+            Directory.CreateDirectory(Path.Combine(trailerOnlySeries, "Season 01"));
+            File.WriteAllText(Path.Combine(trailerOnlySeries, "tvshow.nfo"), "<tvshow><title>Dexter</title></tvshow>");
+            File.WriteAllText(Path.Combine(trailerOnlySeries, "trailer.strm"), "http://dexter/trailer");
+            File.WriteAllText(Path.Combine(trailerOnlySeries, "Season 01", "S01E01.strm"), "http://dexter/s01e01");
+            File.WriteAllText(Path.Combine(trailerOnlySeries, "Season 01", "Dexter - S01E01-thumb.jpg"), "thumb");
+
+            var config = new PluginConfiguration
+            {
+                StrmLibraryPath = embyRoot,
+                StreamHubRootPath = string.Empty
+            };
+            var profiles = new List<EmbyServerProfile>
+            {
+                new() { Name = "Blessed", Priority = 20, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true },
+                new() { Name = "Secondary", Priority = 30, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true }
+            };
+
+            var summary = CrossSourceDeduplicator.Run(config, profiles, Array.Empty<string>(), new[] { localTv });
+            summary.RemovedEpisodes.Should().Be(2);
+            Directory.Exists(blessedSeries).Should().BeFalse();
+            Directory.Exists(trailerOnlySeries).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
 }

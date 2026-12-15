@@ -111,6 +111,81 @@ public class SiloIntegrationTests
         stream.Value.SiloProfileId.Should().Be("prof-1");
     }
 
+    [Fact]
+    public async Task Silo_AllowedAudioLanguages_KeepsEnDeJaAndEnDubbed_DropsIndianOnly()
+    {
+        var handler = new StubHandler(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            return path switch
+            {
+                "/api/v1/health" => JsonResp(HttpStatusCode.OK, """{"status":"ok","server_name":"Silo","server_id":"silo-1"}"""),
+                "/api/v2/auth/login" => JsonResp(HttpStatusCode.OK, """{"access_token":"tok-1","refresh_token":"ref-1","expires_in":900,"user":{"id":"u1","username":"fabian","role":"admin"}}"""),
+                "/api/v2/profiles" => JsonResp(HttpStatusCode.OK, """{"items":[{"id":"prof-1","name":"Fabian","is_primary":true}]}"""),
+                "/api/v2/user/libraries" => JsonResp(HttpStatusCode.OK, """{"items":[{"id":"47","name":"Movies","type":"movies"}]}"""),
+                "/api/v2/catalog/query" => JsonResp(HttpStatusCode.OK, """
+                    {"items":[
+                      {"content_id":"movie-en","type":"movie","title":"English Movie","original_language":"en"},
+                      {"content_id":"movie-de","type":"movie","title":"Deutscher Film","original_language":"de"},
+                      {"content_id":"movie-ja","type":"movie","title":"Anime Film","original_language":"ja"},
+                      {"content_id":"movie-ko-dub","type":"movie","title":"Korean With EN Dub","original_language":"ko"},
+                      {"content_id":"movie-hi-only","type":"movie","title":"Hindi Only","original_language":"hi"}
+                    ],"page":{"has_more":false}}
+                    """),
+                "/api/v2/watch/movie-ko-dub" => JsonResp(HttpStatusCode.OK, """{"versions":[{"file_id":"f-ko","audio_tracks":[{"index":1,"language":"ko"},{"index":2,"language":"eng"}]}]}"""),
+                "/api/v2/watch/movie-hi-only" => JsonResp(HttpStatusCode.OK, """{"versions":[{"file_id":"f-hi","audio_tracks":[{"index":1,"language":"hi"},{"index":2,"language":"ta"}]}]}"""),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+            };
+        });
+
+        var profile = new EmbyServerProfile
+        {
+            Name = "Silo",
+            ServerType = RemoteServerType.Silo,
+            ServerUrl = "https://silo.example.com",
+            Username = "fabian",
+            Password = "secret",
+            AllowedAudioLanguages = "en,de,ja"
+        };
+
+        using var client = new EmbyApiClient(new HttpClient(handler), NullLogger<EmbyApiClient>.Instance);
+        var items = await client.GetItemsForProfileAsync(profile, "Movie", cancellationToken: TestContext.Current.CancellationToken);
+        items.Select(i => i.Id).Should().BeEquivalentTo(new[] { "movie-en", "movie-de", "movie-ja", "movie-ko-dub" });
+    }
+
+    [Fact]
+    public async Task TmdbFallbackService_EnrichesMissingTmdbIdAndEpisodePlots()
+    {
+        var handler = new StubHandler(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            return path switch
+            {
+                "/3/search/tv" => JsonResp(HttpStatusCode.OK, """{"results":[{"id":313346,"name":"The Laid-Off Cheat-Granting Mage Enjoys a Second Lease on Life"}]}"""),
+                "/3/tv/313346/season/1" => JsonResp(HttpStatusCode.OK, """{"episodes":[{"episode_number":1,"name":"Ep 1","overview":"Real episode 1 description."}]}"""),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+            };
+        });
+
+        var series = new Jellyfin.Plugin.Emby.Models.EmbyItemDto
+        {
+            Id = "2412a09003e9580273424ba7ccf2c008",
+            Name = "The Laid-Off Cheat-Granting Mage Enjoys a Second Lease on Life",
+            ProductionYear = 2026
+        };
+        var eps = new List<Jellyfin.Plugin.Emby.Models.EmbyItemDto>
+        {
+            new() { Id = "ep1", Name = "Everyone Knows...", ParentIndexNumber = 1, IndexNumber = 1, Overview = "No description available." }
+        };
+
+        using var http = new HttpClient(handler);
+        await Jellyfin.Plugin.Emby.Services.TmdbFallbackService.EnrichSeriesAndEpisodesAsync(
+            http, series, eps, null, "test-tmdb-key", NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        series.GetProviderId("Tmdb").Should().Be("313346");
+        eps[0].Overview.Should().Be("Real episode 1 description.");
+    }
+
     private static HttpResponseMessage JsonResp(HttpStatusCode status, string json) => new(status)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")

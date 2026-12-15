@@ -5,6 +5,7 @@ using Jellyfin.Plugin.Emby.Providers;
 using Jellyfin.Plugin.Emby.ScheduledTasks;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
@@ -29,6 +30,7 @@ public class EmbyStartupService : IHostedService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<EmbyStartupService> _logger;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IDirectoryService? _directoryService;
 
     public EmbyStartupService(
         IServerApplicationPaths appPaths,
@@ -37,7 +39,8 @@ public class EmbyStartupService : IHostedService
         IUserDataManager userDataManager,
         IHttpClientFactory httpClientFactory,
         ILogger<EmbyStartupService> logger,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IDirectoryService? directoryService = null)
     {
         _appPaths = appPaths;
         _sessionManager = sessionManager;
@@ -46,6 +49,7 @@ public class EmbyStartupService : IHostedService
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _loggerFactory = loggerFactory;
+        _directoryService = directoryService;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -334,13 +338,15 @@ public class EmbyStartupService : IHostedService
             foreach (var profile in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
             {
                 var (profileMoviesDir, profileTvDir) = profile.GetStorageDirectories(rootDir);
-                if (config.EnableMoviesFederation)
+                var mLib = profile.GetEffectiveMoviesLibraryName();
+                var sLib = profile.GetEffectiveSeriesLibraryName();
+                if (config.EnableMoviesFederation && !IsMainSharedLibraryName(mLib))
                 {
-                    EnsureLibraryArtwork(profileMoviesDir, profile.GetEffectiveMoviesLibraryName(), "movies");
+                    EnsureLibraryArtwork(profileMoviesDir, mLib, "movies");
                 }
-                if (config.EnableSeriesFederation)
+                if (config.EnableSeriesFederation && !IsMainSharedLibraryName(sLib))
                 {
-                    EnsureLibraryArtwork(profileTvDir, profile.GetEffectiveSeriesLibraryName(), "tv");
+                    EnsureLibraryArtwork(profileTvDir, sLib, "tv");
                 }
             }
 
@@ -351,11 +357,13 @@ public class EmbyStartupService : IHostedService
                 {
                     try
                     {
+                        await Task.Delay(TimeSpan.FromSeconds(45)).ConfigureAwait(false);
                         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
                         var changed = await SyncEmbyLibraryTask.PerformSyncAsync(client, config, _logger, null, CancellationToken.None, libraryManager: _libraryManager).ConfigureAwait(false);
                         if (changed > 0)
                         {
-                            _libraryManager.QueueLibraryScan();
+                            var changedRoots = new[] { Path.Combine(rootDir, "movies"), Path.Combine(rootDir, "tv") };
+                            await SyncEmbyLibraryTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots).ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)
@@ -550,6 +558,20 @@ public class EmbyStartupService : IHostedService
                 }
             }
         };
+    }
+
+    private static bool IsMainSharedLibraryName(string? libName)
+    {
+        if (string.IsNullOrWhiteSpace(libName))
+        {
+            return false;
+        }
+
+        var trimmed = libName.Trim();
+        return trimmed.Equals("Filme", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("Serien", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("Movies", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("TV Shows", StringComparison.OrdinalIgnoreCase);
     }
 
     private void EnsureLibraryArtwork(string mediaDir, string libName, string type)

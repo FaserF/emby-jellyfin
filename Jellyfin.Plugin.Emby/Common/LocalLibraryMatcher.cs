@@ -82,7 +82,9 @@ public static class LocalLibraryMatcher
             return string.Empty;
         }
 
-        var clean = Regex.Replace(title, @"\s*\[.*?\]", "");
+        var clean = WebUtility.HtmlDecode(title);
+        clean = clean.Replace("'", string.Empty).Replace("\u2019", string.Empty);
+        clean = Regex.Replace(clean, @"\s*\[.*?\]", "");
         clean = Regex.Replace(clean, @"\s*\(\d{4}\).*", "");
         clean = Regex.Replace(clean, @"[\._]", " ");
         clean = Regex.Replace(clean, @"\b(19\d\d|20\d\d)\b.*", "");

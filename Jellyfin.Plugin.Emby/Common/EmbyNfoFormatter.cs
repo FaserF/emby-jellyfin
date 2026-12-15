@@ -194,10 +194,7 @@ public static class EmbyNfoFormatter
             sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(cleanOverview)}</plot>");
         }
 
-        if (!hasOverview || !hasProviderId)
-        {
-            sb.AppendLine("  <lockdata>false</lockdata>");
-        }
+        sb.AppendLine(hasOverview && hasProviderId ? "  <lockdata>true</lockdata>" : "  <lockdata>false</lockdata>");
 
         sb.AppendLine($"  <website>{WebUtility.HtmlEncode(webLink)}</website>");
         sb.AppendLine($"  <homepage>{WebUtility.HtmlEncode(webLink)}</homepage>");
@@ -277,10 +274,7 @@ public static class EmbyNfoFormatter
             sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(cleanOverview)}</plot>");
         }
 
-        if (!hasOverview || !hasProviderId)
-        {
-            sb.AppendLine("  <lockdata>false</lockdata>");
-        }
+        sb.AppendLine(hasOverview && hasProviderId ? "  <lockdata>true</lockdata>" : "  <lockdata>false</lockdata>");
 
         sb.AppendLine($"  <website>{WebUtility.HtmlEncode(webLink)}</website>");
         sb.AppendLine($"  <homepage>{WebUtility.HtmlEncode(webLink)}</homepage>");
@@ -333,10 +327,7 @@ public static class EmbyNfoFormatter
         {
             sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(cleanOverview)}</plot>");
         }
-        if (hasGenericTitle || !hasOverview)
-        {
-            sb.AppendLine("  <lockdata>false</lockdata>");
-        }
+        sb.AppendLine(!hasGenericTitle && hasOverview ? "  <lockdata>true</lockdata>" : "  <lockdata>false</lockdata>");
 
         if (item.GetProviderId("Tvdb") is { } tvdb)
         {

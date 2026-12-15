@@ -60,6 +60,9 @@ public class EmbyServerProfile
     public int ReauthenticateIntervalDays { get; set; } = 3;
     public int MinReleaseYear { get; set; }
     public bool IncludeUnknownYear { get; set; } = true;
+    public string AllowedAudioLanguages { get; set; } = string.Empty;
+    public string ExcludedOriginalLanguages { get; set; } = string.Empty;
+    public string ExcludedGenres { get; set; } = string.Empty;
     public bool IsOnline { get; set; } = true;
     public DateTime? LastHealthCheckUtc { get; set; }
     public DateTime? LastOnlineUtc { get; set; }
@@ -178,6 +181,84 @@ public class EmbyServerProfile
         }
 
         return !LastAuthUtc.HasValue || (DateTime.UtcNow - LastAuthUtc.Value).TotalDays >= ReauthenticateIntervalDays;
+    }
+
+    public HashSet<string> GetAllowedAudioLanguagesSet()
+        => ParseNormalizedLanguageCsv(AllowedAudioLanguages);
+
+    public HashSet<string> GetExcludedOriginalLanguagesSet()
+        => ParseNormalizedLanguageCsv(ExcludedOriginalLanguages);
+
+    public HashSet<string> GetExcludedGenresSet()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(ExcludedGenres))
+        {
+            return set;
+        }
+
+        foreach (var raw in ExcludedGenres.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            set.Add(raw);
+        }
+
+        return set;
+    }
+
+    private static HashSet<string> ParseNormalizedLanguageCsv(string? csv)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(csv))
+        {
+            return set;
+        }
+
+        foreach (var raw in csv.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var norm = NormalizeLanguageCode(raw);
+            if (!string.IsNullOrWhiteSpace(norm))
+            {
+                set.Add(norm);
+            }
+        }
+
+        return set;
+    }
+
+    public static string NormalizeLanguageCode(string? lang)
+    {
+        if (string.IsNullOrWhiteSpace(lang))
+        {
+            return string.Empty;
+        }
+
+        var code = lang.Trim().ToLowerInvariant();
+        var dashIdx = code.IndexOfAny(new[] { '-', '_' });
+        if (dashIdx > 0)
+        {
+            code = code[..dashIdx];
+        }
+
+        return code switch
+        {
+            "eng" or "english" => "en",
+            "ger" or "deu" or "german" or "deutsch" => "de",
+            "jpn" or "japanese" => "ja",
+            "fra" or "fre" or "french" => "fr",
+            "spa" or "spanish" => "es",
+            "ita" or "italian" => "it",
+            "kor" or "korean" => "ko",
+            "zho" or "chi" or "chinese" => "zh",
+            "hin" or "hindi" => "hi",
+            "tam" or "tamil" => "ta",
+            "tel" or "telugu" => "te",
+            "mal" or "malayalam" => "ml",
+            "kan" or "kannada" => "kn",
+            "ben" or "bengali" => "bn",
+            "mar" or "marathi" => "mr",
+            "pan" or "punjabi" => "pa",
+            _ => code
+        };
     }
 
     public bool MatchesYearFilter(int? productionYear)

@@ -106,8 +106,14 @@ public class SiloCatalogItemDto
     [JsonPropertyName("content_id")]
     public string ContentId { get; set; } = string.Empty;
 
+    [JsonPropertyName("play_content_id")]
+    public string? PlayContentId { get; set; }
+
     [JsonPropertyName("type")]
     public string Type { get; set; } = string.Empty;
+
+    [JsonPropertyName("original_language")]
+    public string? OriginalLanguage { get; set; }
 
     [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;

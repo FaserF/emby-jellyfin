@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.Emby.Configuration;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -12,12 +13,14 @@ namespace Jellyfin.Plugin.Emby.ScheduledTasks;
 public sealed class PruneEmbyStrmTask : IScheduledTask
 {
     private readonly ILibraryManager _libraryManager;
+    private readonly IDirectoryService? _directoryService;
     private readonly ILogger<PruneEmbyStrmTask> _logger;
 
-    public PruneEmbyStrmTask(ILibraryManager libraryManager, ILogger<PruneEmbyStrmTask> logger)
+    public PruneEmbyStrmTask(ILibraryManager libraryManager, ILogger<PruneEmbyStrmTask> logger, IDirectoryService? directoryService = null)
     {
         _libraryManager = libraryManager;
         _logger = logger;
+        _directoryService = directoryService;
     }
 
     public string Name => "Prune Legacy Federated .strm & .nfo Files";
@@ -27,7 +30,7 @@ public sealed class PruneEmbyStrmTask : IScheduledTask
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 
-    public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         progress.Report(10);
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -36,14 +39,16 @@ public sealed class PruneEmbyStrmTask : IScheduledTask
         if (!Directory.Exists(rootDir))
         {
             progress.Report(100);
-            return Task.CompletedTask;
+            return;
         }
 
         var removed = 0;
+        var changedDirs = new List<string>();
         foreach (var sub in new[] { "movies", "tv" })
         {
             var dir = Path.Combine(rootDir, sub);
             if (!Directory.Exists(dir)) continue;
+            var dirRemoved = 0;
 
             foreach (var file in Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories))
             {
@@ -53,17 +58,22 @@ public sealed class PruneEmbyStrmTask : IScheduledTask
                 {
                     File.Delete(file);
                     removed++;
+                    dirRemoved++;
                 }
+            }
+
+            if (dirRemoved > 0)
+            {
+                changedDirs.Add(dir);
             }
         }
 
         _logger.LogInformation("Pruned {Count} legacy Emby .strm/.nfo files from {Root}", removed, rootDir);
         if (removed > 0)
         {
-            _libraryManager.QueueLibraryScan();
+            await SyncEmbyLibraryTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedDirs, cancellationToken).ConfigureAwait(false);
         }
 
         progress.Report(100);
-        return Task.CompletedTask;
     }
 }

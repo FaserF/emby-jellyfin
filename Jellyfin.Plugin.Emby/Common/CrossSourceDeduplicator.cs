@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Emby.Configuration;
 using Microsoft.Extensions.Logging;
@@ -415,8 +416,9 @@ public static class CrossSourceDeduplicator
             return string.Empty;
         }
 
-        // Collapse apostrophes first so "God's" matches "gods"
-        var collapsed = title.Replace("'", string.Empty).Replace("\u2019", string.Empty);
+        // Decode HTML entities (e.g. &#39;) and collapse apostrophes so "Journey&#39;s" / "God's" matches "journeys" / "gods"
+        var decoded = WebUtility.HtmlDecode(title);
+        var collapsed = decoded.Replace("'", string.Empty).Replace("\u2019", string.Empty);
         return LocalLibraryMatcher.NormalizeTitle(collapsed);
     }
 
@@ -519,7 +521,8 @@ public static class CrossSourceDeduplicator
     {
         if (!Directory.Exists(seriesDir)) return false;
         var hasMedia = Directory.EnumerateFiles(seriesDir, "*.*", SearchOption.AllDirectories)
-            .Any(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase) ||
+            .Any(f => (string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(Path.GetFileName(f), "trailer.strm", StringComparison.OrdinalIgnoreCase)) ||
                       VideoExtensions.Contains(Path.GetExtension(f)));
         if (hasMedia) return false;
 

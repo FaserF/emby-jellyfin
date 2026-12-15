@@ -74,6 +74,7 @@
                                     <div class="selectContainer"><label class="selectLabel" for="srvType">Server Type</label><select is="emby-select" id="srvType"><option value="Auto">Auto</option><option value="Emby">Emby</option><option value="Jellyfin">Jellyfin</option><option value="Silo">Silo</option></select></div>
                                     <div class="inputContainer"><label class="inputLabel" for="srvPriority">Priority (10=Primary, 20-30=Secondary)</label><input is="emby-input" type="number" id="srvPriority" min="1" max="999" /></div>
                                     <div class="inputContainer"><label class="inputLabel" for="srvMinYear">Cutoff Year (e.g. 2009 = keep &gt;=2010, 0=All)</label><input is="emby-input" type="number" id="srvMinYear" min="0" max="2100" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvAllowedAudioLangs">Allowed Languages (e.g. en,de,ja; blank=All)</label><input is="emby-input" type="text" id="srvAllowedAudioLangs" placeholder="en,de,ja" /></div>
                                     <div class="inputContainer"><label class="inputLabel" for="srvDelayMs">Request Delay (ms)</label><input is="emby-input" type="number" id="srvDelayMs" min="0" max="10000" /></div>
                                     <div class="inputContainer"><label class="inputLabel" for="srvOfflineGraceDays">Offline Cleanup Grace (Days, 0=Never)</label><input is="emby-input" type="number" id="srvOfflineGraceDays" min="0" max="365" /></div>
                                     <div class="selectContainer"><label class="selectLabel" for="srvLibMode">Library Mode</label><select is="emby-select" id="srvLibMode"><option value="Shared">Shared</option><option value="Dedicated">Dedicated</option></select></div>
@@ -342,7 +343,7 @@
                     box.style.display = "block";
                     setVal(page, "#srvEditIdx", String(idx));
                     var srv = idx >= 0 && cachedServerProfiles[idx] ? cachedServerProfiles[idx] : {
-                        name: "", serverUrl: "", serverType: "Auto", priority: 20, minReleaseYear: 2009,
+                        name: "", serverUrl: "", serverType: "Auto", priority: 20, minReleaseYear: 2009, allowedAudioLanguages: "",
                         apiRequestDelayMs: 350, libraryMode: "Dedicated", moviesLibraryName: "", seriesLibraryName: "",
                         username: "", apiKey: "", enabled: true, includeUnknownYear: true
                     };
@@ -352,6 +353,7 @@
                     setVal(page, "#srvType", srv.serverType || "Auto");
                     setVal(page, "#srvPriority", srv.priority || 20);
                     setVal(page, "#srvMinYear", srv.minReleaseYear !== undefined ? srv.minReleaseYear : 2009);
+                    setVal(page, "#srvAllowedAudioLangs", srv.allowedAudioLanguages || "");
                     setVal(page, "#srvDelayMs", srv.apiRequestDelayMs !== undefined ? srv.apiRequestDelayMs : 350);
                     setVal(page, "#srvOfflineGraceDays", srv.offlineCleanupGraceDays !== undefined ? srv.offlineCleanupGraceDays : 7);
                     setVal(page, "#srvLibMode", srv.libraryMode || "Dedicated");
@@ -538,6 +540,7 @@
                         serverType: getVal(pageElem, "#srvType", "Auto"),
                         priority: parseInt(getVal(pageElem, "#srvPriority", "20"), 10) || 20,
                         minReleaseYear: parseInt(getVal(pageElem, "#srvMinYear", "0"), 10) || 0,
+                        allowedAudioLanguages: getVal(pageElem, "#srvAllowedAudioLangs").trim(),
                         apiRequestDelayMs: parseInt(getVal(pageElem, "#srvDelayMs", "350"), 10) || 0,
                         offlineCleanupGraceDays: parseInt(getVal(pageElem, "#srvOfflineGraceDays", "7"), 10) || 0,
                         libraryMode: getVal(pageElem, "#srvLibMode", "Dedicated"),

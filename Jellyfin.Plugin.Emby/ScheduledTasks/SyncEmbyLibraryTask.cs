@@ -7,8 +7,10 @@ using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Jellyfin.Plugin.Emby.Providers;
 using Jellyfin.Plugin.Emby.Services;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +27,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
     private readonly ILoggerFactory _loggerFactory;
     private readonly EmbyMultiServerCoordinator? _coordinator;
     private readonly EmbyTransferService? _transferService;
+    private readonly IDirectoryService? _directoryService;
 
     private static readonly Regex UnsafeFileChars = new(@"[<>:""/\\|?*\x00-\x1f]", RegexOptions.Compiled);
 
@@ -37,7 +40,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
         ILogger<SyncEmbyLibraryTask> logger,
         ILoggerFactory loggerFactory,
         EmbyMultiServerCoordinator? coordinator = null,
-        EmbyTransferService? transferService = null)
+        EmbyTransferService? transferService = null,
+        IDirectoryService? directoryService = null)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
@@ -48,6 +52,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
         _loggerFactory = loggerFactory;
         _coordinator = coordinator;
         _transferService = transferService;
+        _directoryService = directoryService;
     }
 
     public string Name => "Sync Federated Media Libraries to Jellyfin (.strm & .nfo)";
@@ -125,7 +130,24 @@ public class SyncEmbyLibraryTask : IScheduledTask
             : 0;
         if (changes > 0 || streamUpdates > 0)
         {
-            _libraryManager.QueueLibraryScan();
+            var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
+            var changedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (profiles.Count > 0)
+            {
+                foreach (var p in profiles.Where(p => p.Enabled && p.EnableLibraryFederation))
+                {
+                    var (pm, pt) = p.GetStorageDirectories(rootDir);
+                    changedRoots.Add(pm);
+                    changedRoots.Add(pt);
+                }
+            }
+            else
+            {
+                changedRoots.Add(Path.Combine(rootDir, "movies"));
+                changedRoots.Add(Path.Combine(rootDir, "tv"));
+            }
+
+            await QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots, cancellationToken).ConfigureAwait(false);
             await TriggerSeerrScanAsync(client.HttpClient, config, _logger, cancellationToken).ConfigureAwait(false);
         }
 
@@ -370,6 +392,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
 
                 var matchedLocal = LocalLibraryMatcher.MatchLocalSeries(s, localSeriesList);
+                await TmdbFallbackService.EnrichSeriesAndEpisodesAsync(
+                    client.HttpClient,
+                    s,
+                    sEpisodes,
+                    repeatingEpisodePlots,
+                    null,
+                    logger,
+                    cancellationToken).ConfigureAwait(false);
                 if (matchedLocal != null)
                 {
                     var sDir = matchedLocal.Path;
@@ -949,6 +979,58 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
 
         return year;
+    }
+
+    internal static async Task QueueTargetedRefreshAsync(
+        ILibraryManager? libraryManager,
+        IDirectoryService? directoryService,
+        ILogger logger,
+        IEnumerable<string> targetPaths,
+        CancellationToken cancellationToken = default)
+    {
+        if (libraryManager == null || libraryManager.IsScanRunning)
+        {
+            return;
+        }
+
+        if (directoryService == null)
+        {
+            libraryManager.QueueLibraryScan();
+            return;
+        }
+
+        var refreshed = 0;
+        foreach (var path in targetPaths.Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (libraryManager.FindByPath(path, true) is Folder folder)
+            {
+                try
+                {
+                    var opts = new MetadataRefreshOptions(directoryService)
+                    {
+                        MetadataRefreshMode = MetadataRefreshMode.Default,
+                        ImageRefreshMode = MetadataRefreshMode.Default,
+                        ReplaceAllMetadata = false
+                    };
+                    await folder.ValidateChildren(new Progress<double>(), opts, recursive: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    refreshed++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogDebug(ex, "Targeted folder refresh failed for {Path}", path);
+                }
+            }
+        }
+
+        if (refreshed > 0)
+        {
+            logger.LogInformation("Completed targeted refresh across {Count} federated folder(s) without full global scan.", refreshed);
+        }
+        else
+        {
+            libraryManager.QueueLibraryScan();
+        }
     }
 
     private static bool TryMarkExternalId(HashSet<string> seen, string prefix, EmbyItemDto item)
