@@ -3,6 +3,9 @@
 <head>
     <meta charset="utf-8">
     <title>Media Federation &amp; Bridge</title>
+    <link rel="stylesheet" href="/api/embyPlugin/ui/faserf-tokens.css">
+    <link rel="stylesheet" href="/api/embyPlugin/ui/faserf-jellyfin-ui.css">
+    <script src="/api/embyPlugin/ui/jellyfin-ui.js"></script>
     <style>
         .mf-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 18px; border-bottom: 1px solid #27272a; padding-bottom: 10px; }
         .mf-tab { padding: 8px 14px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: #d4d4d8; cursor: pointer; font-size: 13px; font-weight: 600; }
@@ -39,6 +42,7 @@
                         <button type="button" class="mf-tab active" data-tab="servers">Servers &amp; Status</button>
                         <button type="button" class="mf-tab" data-tab="sync">Sync &amp; Stealth</button>
                         <button type="button" class="mf-tab" data-tab="seerr">Seerr &amp; Arr Bridge</button>
+                        <button type="button" class="mf-tab" data-tab="scoring">Seerr Profiles &amp; Auto-Mode</button>
                         <button type="button" class="mf-tab" data-tab="users">User Mapping</button>
                         <button type="button" class="mf-tab" data-tab="tools">Transfers &amp; Tools</button>
                     </div>
@@ -165,6 +169,59 @@
                                 <span id="embySeerrTestResult" style="font-size:12px;color:#a1a1aa;"></span>
                             </div>
                             <div style="margin-top:8px;font-size:12px;color:#a1a1aa;">Seerr Webhook URL: <code id="lblSeerrWebhookUrl"></code></div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 3B: SEERR PROFILES & AUTO MODE -->
+                    <div class="mf-panel" id="panel-scoring">
+                        <div class="fj-card">
+                            <div class="fj-card-title"><span>Seerr-Style Quality, Language &amp; Completeness Profile</span><span class="fj-pill fj-pill-ok">repo-template UI</span></div>
+                            <p class="fj-card-sub">Configure weighted scoring for deduplication and Arr/Seerr auto-upgrades per category.</p>
+                            <div class="fj-form-grid">
+                                <div class="fj-field"><label>Category</label><select id="selScoringCategory" class="fj-select"><option value="Anime">Anime</option><option value="Movie">Movie</option><option value="Series">Series</option></select></div>
+                                <div class="fj-field"><label>Cutoff Quality</label><select id="selCutoffQuality" class="fj-select"><option value="2160p">2160p (4K)</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select></div>
+                                <div class="fj-field"><label>Allowed Qualities (CSV)</label><input id="txtAllowedQualities" class="fj-input" type="text" placeholder="2160p,1080p,720p,480p"></div>
+                                <div class="fj-field"><label>Preferred Languages (CSV)</label><input id="txtPreferredLanguages" class="fj-input" type="text" placeholder="de,en,ja"></div>
+                                <div class="fj-field"><label>Excluded Languages (CSV)</label><input id="txtExcludedLanguages" class="fj-input" type="text" placeholder="hi,ta,te"></div>
+                                <div class="fj-field"><label>Real File Weight</label><input id="numRealFileWeight" class="fj-input" type="number"></div>
+                                <div class="fj-field"><label>.strm File Weight</label><input id="numStrmFileWeight" class="fj-input" type="number"></div>
+                                <div class="fj-field"><label>Full Series Bonus</label><input id="numFullSeriesBonus" class="fj-input" type="number"></div>
+                                <div class="fj-field"><label>Full Season Bonus</label><input id="numFullSeasonBonus" class="fj-input" type="number"></div>
+                                <div class="fj-field"><label>Quality Step Weight</label><input id="numQualityStepWeight" class="fj-input" type="number"></div>
+                                <div class="fj-field"><label>Language Match Weight</label><input id="numLanguageMatchWeight" class="fj-input" type="number"></div>
+                                <div class="fj-field"><label>Dual-Audio Bonus</label><input id="numDualAudioBonus" class="fj-input" type="number"></div>
+                                <div class="fj-field"><label>Provider Priority Weight</label><input id="numProviderPriorityWeight" class="fj-input" type="number"></div>
+                            </div>
+                            <div style="margin-top:10px;"><label class="fj-toggle"><input type="checkbox" id="chkAllowAutoUpgrade"><span>Automatically upgrade items below Cutoff when a higher-scoring source appears</span></label></div>
+                        </div>
+
+                        <div class="fj-card">
+                            <div class="fj-card-title"><span>Universal Auto-Mode (Category Routing &amp; API Efficiency)</span></div>
+                            <p class="fj-card-sub">Query multiple providers intelligently with early-exit on Cutoff match and TTL response caching.</p>
+                            <div class="fj-form-grid">
+                                <label class="fj-toggle"><input type="checkbox" id="chkAutoModeEnabled"><span>Enable Auto-Mode Routing</span></label>
+                                <label class="fj-toggle"><input type="checkbox" id="chkAutoStopOnCutoff"><span>Stop on First Cutoff Match (saves API requests)</span></label>
+                                <label class="fj-toggle"><input type="checkbox" id="chkAutoFallbackOnDelete"><span>Auto-Replace Deleted Items from Other Available Servers</span></label>
+                                <label class="fj-toggle"><input type="checkbox" id="chkAutoEnableCache"><span>Enable Response Cache</span></label>
+                                <div class="fj-field"><label>Cache TTL (Minutes)</label><input id="txtAutoCacheTtl" class="fj-input" type="number" min="1"></div>
+                                <div class="fj-field"><label>Max Providers Per Query</label><input id="txtAutoMaxProviders" class="fj-input" type="number" min="1"></div>
+                                <div class="fj-field"><label>Anime Providers (CSV)</label><input id="txtAutoAnimeProviders" class="fj-input" type="text"></div>
+                                <div class="fj-field"><label>Movie Providers (CSV)</label><input id="txtAutoMovieProviders" class="fj-input" type="text"></div>
+                                <div class="fj-field"><label>Series Providers (CSV)</label><input id="txtAutoSeriesProviders" class="fj-input" type="text"></div>
+                            </div>
+                        </div>
+
+                        <div class="fj-card">
+                            <div class="fj-card-title"><span>Multi-Provider / Arr Upgrade Evaluator</span></div>
+                            <div class="fj-form-grid">
+                                <div class="fj-field"><label>Title / Query</label><input id="txtEvalQuery" class="fj-input" type="text" placeholder="Blue Box"></div>
+                                <div class="fj-field"><label>Category</label><select id="selEvalCategory" class="fj-select"><option value="Series">Series</option><option value="Anime">Anime</option><option value="Movie">Movie</option></select></div>
+                                <div class="fj-field"><label>Providers (Auto or CSV)</label><input id="txtEvalProviders" class="fj-input" type="text" value="Auto"></div>
+                            </div>
+                            <div class="fj-actions" style="margin-top:12px;">
+                                <button type="button" id="btnRunSeerrEval" class="fj-btn fj-btn-primary">Evaluate &amp; Rank Providers</button>
+                            </div>
+                            <pre id="evalResultBox" style="margin-top:12px;padding:12px;border-radius:10px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.1);font-size:12px;overflow:auto;max-height:260px;"></pre>
                         </div>
                     </div>
 
@@ -445,6 +502,35 @@
                             setVal(page, "#txtArrApiKey", config.ArrApiKey || "");
                             var lblWebhook = page.querySelector("#lblSeerrWebhookUrl");
                             if (lblWebhook) lblWebhook.textContent = window.location.origin + "/api/embyPlugin/webhook/seerr";
+                            window.__embyQualityProfiles = config.QualityProfiles || [];
+                            function bindQualityProfile(cat) {
+                                var p = (window.__embyQualityProfiles || []).find(function (x) { return (x.Category || "").toLowerCase() === cat.toLowerCase(); }) || {};
+                                setVal(page, "#selCutoffQuality", p.CutoffQuality || "1080p");
+                                setVal(page, "#txtAllowedQualities", p.AllowedQualities || "2160p,1080p,720p,480p");
+                                setVal(page, "#txtPreferredLanguages", p.PreferredLanguages || "de,en,ja");
+                                setVal(page, "#txtExcludedLanguages", p.ExcludedLanguages || "");
+                                setVal(page, "#numRealFileWeight", p.RealFileWeight !== undefined ? p.RealFileWeight : 500);
+                                setVal(page, "#numStrmFileWeight", p.StrmFileWeight !== undefined ? p.StrmFileWeight : 0);
+                                setVal(page, "#numFullSeriesBonus", p.FullSeriesBonus !== undefined ? p.FullSeriesBonus : 350);
+                                setVal(page, "#numFullSeasonBonus", p.FullSeasonBonus !== undefined ? p.FullSeasonBonus : 150);
+                                setVal(page, "#numQualityStepWeight", p.QualityStepWeight !== undefined ? p.QualityStepWeight : 40);
+                                setVal(page, "#numLanguageMatchWeight", p.LanguageMatchWeight !== undefined ? p.LanguageMatchWeight : 120);
+                                setVal(page, "#numDualAudioBonus", p.DualAudioBonus !== undefined ? p.DualAudioBonus : 80);
+                                setVal(page, "#numProviderPriorityWeight", p.ProviderPriorityWeight !== undefined ? p.ProviderPriorityWeight : 25);
+                                setChk(page, "#chkAllowAutoUpgrade", p.AllowAutoUpgrade !== false);
+                            }
+                            window.__bindEmbyQualityProfile = bindQualityProfile;
+                            bindQualityProfile(getVal(page, "#selScoringCategory", "Anime"));
+                            var autoCfg = config.AutoMode || {};
+                            setChk(page, "#chkAutoModeEnabled", autoCfg.Enabled !== false);
+                            setChk(page, "#chkAutoStopOnCutoff", autoCfg.StopOnFirstCutoffMatch !== false);
+                            setChk(page, "#chkAutoFallbackOnDelete", autoCfg.EnableFallbackReplacementOnDelete !== false);
+                            setChk(page, "#chkAutoEnableCache", autoCfg.EnableResponseCache !== false);
+                            setVal(page, "#txtAutoCacheTtl", autoCfg.CacheTtlMinutes || 10);
+                            setVal(page, "#txtAutoMaxProviders", autoCfg.MaxProvidersPerQuery || 4);
+                            setVal(page, "#txtAutoAnimeProviders", autoCfg.AnimeProviders || "Local,StreamHub,Blessed Media,Silo,Emby");
+                            setVal(page, "#txtAutoMovieProviders", autoCfg.MovieProviders || "Local,Emby,Blessed Media,VoidMedia,Silo");
+                            setVal(page, "#txtAutoSeriesProviders", autoCfg.SeriesProviders || "Local,Emby,Blessed Media,VoidMedia,Silo,StreamHub");
                             populateJellyfinUsers(page, config);
                         } finally {
                             Dashboard.hideLoadingMsg();
@@ -584,6 +670,33 @@
                       .catch(function (e) { res.textContent = "Error: " + e; });
                 });
 
+                var selScoringCat = pageElem.querySelector("#selScoringCategory");
+                if (selScoringCat) {
+                    selScoringCat.addEventListener("change", function () {
+                        if (window.__bindEmbyQualityProfile) window.__bindEmbyQualityProfile(selScoringCat.value);
+                    });
+                }
+
+                var btnEval = pageElem.querySelector("#btnRunSeerrEval");
+                if (btnEval) {
+                    btnEval.addEventListener("click", function () {
+                        var box = pageElem.querySelector("#evalResultBox");
+                        if (box) box.textContent = "Evaluating providers...";
+                        authFetch("/api/embyPlugin/seerr/evaluate", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                query: getVal(pageElem, "#txtEvalQuery", "Blue Box"),
+                                category: getVal(pageElem, "#selEvalCategory", "Series"),
+                                providers: getVal(pageElem, "#txtEvalProviders", "Auto"),
+                                bypassCache: true
+                            })
+                        }).then(function (r) { return r.json(); })
+                          .then(function (d) { if (box) box.textContent = JSON.stringify(d, null, 2); })
+                          .catch(function (e) { if (box) box.textContent = "Error: " + e; });
+                    });
+                }
+
                 pageElem.querySelector("#btnTestSeerr").addEventListener("click", function () {
                     var res = pageElem.querySelector("#embySeerrTestResult");
                     res.textContent = "Testing Seerr...";
@@ -652,6 +765,40 @@
                         var priSel = pageElem.querySelector("#selectPrimaryJellyfinUser");
                         config.PrimaryJellyfinUserId = priSel ? priSel.value : "";
                         config.PrimaryJellyfinUser = (priSel && priSel.selectedOptions[0]) ? priSel.selectedOptions[0].textContent : "";
+
+                        var cat = getVal(pageElem, "#selScoringCategory", "Anime");
+                        config.QualityProfiles = config.QualityProfiles || [];
+                        var qp = config.QualityProfiles.find(function (x) { return (x.Category || "").toLowerCase() === cat.toLowerCase(); });
+                        if (!qp) {
+                            qp = { Name: cat + " Profile", Category: cat };
+                            config.QualityProfiles.push(qp);
+                        }
+                        qp.CutoffQuality = getVal(pageElem, "#selCutoffQuality", "1080p");
+                        qp.AllowedQualities = getVal(pageElem, "#txtAllowedQualities", "2160p,1080p,720p,480p");
+                        qp.PreferredLanguages = getVal(pageElem, "#txtPreferredLanguages", "de,en,ja");
+                        qp.ExcludedLanguages = getVal(pageElem, "#txtExcludedLanguages", "");
+                        qp.RealFileWeight = parseInt(getVal(pageElem, "#numRealFileWeight", "500"), 10) || 0;
+                        qp.StrmFileWeight = parseInt(getVal(pageElem, "#numStrmFileWeight", "0"), 10) || 0;
+                        qp.FullSeriesBonus = parseInt(getVal(pageElem, "#numFullSeriesBonus", "350"), 10) || 0;
+                        qp.FullSeasonBonus = parseInt(getVal(pageElem, "#numFullSeasonBonus", "150"), 10) || 0;
+                        qp.QualityStepWeight = parseInt(getVal(pageElem, "#numQualityStepWeight", "40"), 10) || 0;
+                        qp.LanguageMatchWeight = parseInt(getVal(pageElem, "#numLanguageMatchWeight", "120"), 10) || 0;
+                        qp.DualAudioBonus = parseInt(getVal(pageElem, "#numDualAudioBonus", "80"), 10) || 0;
+                        qp.ProviderPriorityWeight = parseInt(getVal(pageElem, "#numProviderPriorityWeight", "25"), 10) || 0;
+                        qp.AllowAutoUpgrade = getChk(pageElem, "#chkAllowAutoUpgrade");
+
+                        config.AutoMode = {
+                            Enabled: getChk(pageElem, "#chkAutoModeEnabled"),
+                            StopOnFirstCutoffMatch: getChk(pageElem, "#chkAutoStopOnCutoff"),
+                            EnableFallbackReplacementOnDelete: getChk(pageElem, "#chkAutoFallbackOnDelete"),
+                            EnableResponseCache: getChk(pageElem, "#chkAutoEnableCache"),
+                            CacheTtlMinutes: parseInt(getVal(pageElem, "#txtAutoCacheTtl", "10"), 10) || 10,
+                            MaxProvidersPerQuery: parseInt(getVal(pageElem, "#txtAutoMaxProviders", "4"), 10) || 4,
+                            ParallelQueries: true,
+                            AnimeProviders: getVal(pageElem, "#txtAutoAnimeProviders", "Local,StreamHub,Blessed Media,Silo,Emby"),
+                            MovieProviders: getVal(pageElem, "#txtAutoMovieProviders", "Local,Emby,Blessed Media,VoidMedia,Silo"),
+                            SeriesProviders: getVal(pageElem, "#txtAutoSeriesProviders", "Local,Emby,Blessed Media,VoidMedia,Silo,StreamHub")
+                        };
 
                         return ApiClient.updatePluginConfiguration(pluginId, config);
                     }).then(function (result) {

@@ -221,6 +221,11 @@ internal sealed class SiloApiAdapter
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/user/libraries");
         PrepareHeaders(req, token, profile.SiloProfileId);
         using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            throw new HttpRequestException("Silo token expired or unauthorized.", null, System.Net.HttpStatusCode.Unauthorized);
+        }
+
         if (!resp.IsSuccessStatusCode)
         {
             return new List<SiloLibraryDto>();

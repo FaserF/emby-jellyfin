@@ -54,6 +54,7 @@
   <ItemGroup>
     <None Remove="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\configPage.html" />
+    <EmbeddedResource Include="Configuration\ui\*" />
     <None Remove="Features\Script\embyPlugin.js" />
     <EmbeddedResource Include="Features\Script\embyPlugin.js" />
     <None Remove="thumb.png" />

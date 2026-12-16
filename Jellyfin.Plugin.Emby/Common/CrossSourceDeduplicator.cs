@@ -451,7 +451,7 @@ public static class CrossSourceDeduplicator
         }
     }
 
-    private static List<string> ExtractIdentityKeys(string dirPathOrFolderName, bool isMovie)
+    internal static List<string> ExtractIdentityKeys(string dirPathOrFolderName, bool isMovie)
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var isExistingDir = Directory.Exists(dirPathOrFolderName);

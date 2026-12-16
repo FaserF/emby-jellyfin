@@ -63,6 +63,8 @@ public class EmbyServerProfile
     public string AllowedAudioLanguages { get; set; } = string.Empty;
     public string ExcludedOriginalLanguages { get; set; } = string.Empty;
     public string ExcludedGenres { get; set; } = string.Empty;
+    public int MaxEpisodeCount { get; set; }
+    public string ExcludedSeriesTitles { get; set; } = string.Empty;
     public bool IsOnline { get; set; } = true;
     public DateTime? LastHealthCheckUtc { get; set; }
     public DateTime? LastOnlineUtc { get; set; }
@@ -308,6 +310,39 @@ public class EmbyServerProfile
         }
 
         return (!seriesYear.HasValue || seriesYear.Value <= 0) && IncludeUnknownYear;
+    }
+
+    public bool IsSeriesTitleExcluded(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(ExcludedSeriesTitles))
+        {
+            return false;
+        }
+
+        foreach (var raw in ExcludedSeriesTitles.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!string.IsNullOrWhiteSpace(raw) && title.Contains(raw, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool MatchesSeriesPolicy(Models.EmbyItemDto series, IReadOnlyCollection<Models.EmbyItemDto>? seriesEpisodes)
+    {
+        if (IsSeriesTitleExcluded(series.Name))
+        {
+            return false;
+        }
+
+        if (MaxEpisodeCount > 0 && seriesEpisodes != null && seriesEpisodes.Count > MaxEpisodeCount)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     public EmbyUserAccountEntry? GetAccountForUser(string? usernameOrId, bool allowPublicFallback)

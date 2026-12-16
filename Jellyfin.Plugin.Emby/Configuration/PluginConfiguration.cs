@@ -104,6 +104,13 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string RadarrUrl { get; set; }
     public string RadarrApiKey { get; set; }
     public string ExcludedTmdbIds { get; set; }
+    public List<SeerrQualityProfile> QualityProfiles { get; set; } = new()
+    {
+        new SeerrQualityProfile { Name = "Anime (DE/EN + Full Series)", Category = "Anime", CutoffQuality = "1080p", PreferredLanguages = "de,en,ja" },
+        new SeerrQualityProfile { Name = "Movies (DE/EN Real > .strm)", Category = "Movie", CutoffQuality = "1080p", PreferredLanguages = "de,en" },
+        new SeerrQualityProfile { Name = "Series (DE/EN Complete > Partial)", Category = "Series", CutoffQuality = "1080p", PreferredLanguages = "de,en" }
+    };
+    public AutoModeSettings AutoMode { get; set; } = new();
 
     public int SyncIntervalHours { get; set; }
     public bool EnableIncrementalSync { get; set; }

@@ -18,6 +18,7 @@ namespace Jellyfin.Plugin.Emby.ScheduledTasks;
 
 public class SyncEmbyLibraryTask : IScheduledTask
 {
+    private static DateTimeOffset _lastSeerrAvailabilitySyncUtc = DateTimeOffset.MinValue;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSourceManager _mediaSourceManager;
@@ -325,6 +326,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
                         {
                             try
                             {
+                                if ((config.AutoMode?.EnableFallbackReplacementOnDelete ?? true) && seenExternalIds != null)
+                                {
+                                    foreach (var k in CrossSourceDeduplicator.ExtractIdentityKeys(dir, isMovie: true))
+                                    {
+                                        var idx = k.IndexOf(':');
+                                        if (idx > 0) seenExternalIds.Remove($"movie:{k[(idx + 1)..]}");
+                                    }
+                                }
                                 Directory.Delete(dir, recursive: true);
                                 changes++;
                             }
@@ -382,7 +391,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 episodesBySeriesId.TryGetValue(s.Id ?? string.Empty, out var sEpisodes);
-                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && !profile.MatchesSeriesYearFilter(s, sEpisodes)))
+                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && (!profile.MatchesSeriesYearFilter(s, sEpisodes) || !profile.MatchesSeriesPolicy(s, sEpisodes))))
                 {
                     if (!string.IsNullOrWhiteSpace(s.Id))
                     {
@@ -552,6 +561,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
                         {
                             try
                             {
+                                if ((config.AutoMode?.EnableFallbackReplacementOnDelete ?? true) && seenExternalIds != null)
+                                {
+                                    foreach (var k in CrossSourceDeduplicator.ExtractIdentityKeys(dir, isMovie: false))
+                                    {
+                                        var idx = k.IndexOf(':');
+                                        if (idx > 0) seenExternalIds.Remove($"series:{k[(idx + 1)..]}");
+                                    }
+                                }
                                 Directory.Delete(dir, recursive: true);
                                 changes++;
                             }
@@ -565,7 +582,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             }
         }
 
-        if (profile != null && profile.MinReleaseYear > 0)
+        if (profile != null && (profile.MinReleaseYear > 0 || profile.MaxEpisodeCount > 0 || !string.IsNullOrWhiteSpace(profile.ExcludedSeriesTitles)))
         {
             changes += PruneItemsBelowMinReleaseYear(moviesDir, tvDir, profile, logger);
         }
@@ -797,6 +814,15 @@ public class SyncEmbyLibraryTask : IScheduledTask
             req.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
             using var resp = await http.SendAsync(req, cancellationToken).ConfigureAwait(false);
             logger.LogInformation("Triggered Seerr {Job} (HTTP {Status})", jobName, (int)resp.StatusCode);
+
+            if ((DateTimeOffset.UtcNow - _lastSeerrAvailabilitySyncUtc) >= TimeSpan.FromMinutes(15))
+            {
+                _lastSeerrAvailabilitySyncUtc = DateTimeOffset.UtcNow;
+                using var availReq = new HttpRequestMessage(HttpMethod.Post, $"{seerrBase}/api/v1/settings/jobs/availability-sync/run");
+                availReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
+                using var availResp = await http.SendAsync(availReq, cancellationToken).ConfigureAwait(false);
+                logger.LogInformation("Triggered Seerr availability-sync (HTTP {Status})", (int)availResp.StatusCode);
+            }
         }
         catch (Exception ex)
         {
@@ -875,7 +901,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
     private static int PruneItemsBelowMinReleaseYear(string moviesDir, string tvDir, EmbyServerProfile profile, ILogger logger)
     {
-        if (profile.MinReleaseYear <= 0)
+        if (profile.MinReleaseYear <= 0 && profile.MaxEpisodeCount <= 0 && string.IsNullOrWhiteSpace(profile.ExcludedSeriesTitles))
         {
             return 0;
         }
@@ -883,7 +909,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
         var removed = 0;
         var yearRegex = new Regex(@"\((\d{4})\)", RegexOptions.Compiled);
 
-        if (Directory.Exists(moviesDir))
+        if (profile.MinReleaseYear > 0 && Directory.Exists(moviesDir))
         {
             foreach (var dir in Directory.GetDirectories(moviesDir))
             {
@@ -907,22 +933,47 @@ public class SyncEmbyLibraryTask : IScheduledTask
         {
             foreach (var dir in Directory.GetDirectories(tvDir))
             {
-                var year = ExtractDirectoryYear(dir, yearRegex, isSeries: true, out var isOngoing);
-                if (isOngoing)
+                var dirName = Path.GetFileName(dir);
+                var policyExcluded = profile.IsSeriesTitleExcluded(dirName);
+                if (!policyExcluded && profile.MaxEpisodeCount > 0)
                 {
-                    continue;
+                    var strmCount = Directory.EnumerateFiles(dir, "*.strm", SearchOption.AllDirectories)
+                        .Count(f => !string.Equals(Path.GetFileName(f), "trailer.strm", StringComparison.OrdinalIgnoreCase));
+                    if (strmCount > profile.MaxEpisodeCount)
+                    {
+                        policyExcluded = true;
+                    }
                 }
 
-                if (!profile.MatchesYearFilter(year))
+                if (policyExcluded)
                 {
                     try
                     {
                         Directory.Delete(dir, recursive: true);
                         removed++;
+                        logger.LogInformation("Media Federation: Pruned series '{Dir}' in '{Profile}' (excluded or > MaxEpisodeCount {Max}).", dirName, profile.Name, profile.MaxEpisodeCount);
                     }
                     catch (Exception ex)
                     {
-                        logger.LogDebug(ex, "Could not prune old series dir {Dir}", dir);
+                        logger.LogDebug(ex, "Could not prune policy-excluded series dir {Dir}", dir);
+                    }
+                    continue;
+                }
+
+                if (profile.MinReleaseYear > 0)
+                {
+                    var year = ExtractDirectoryYear(dir, yearRegex, isSeries: true, out var isOngoing);
+                    if (!isOngoing && !profile.MatchesYearFilter(year))
+                    {
+                        try
+                        {
+                            Directory.Delete(dir, recursive: true);
+                            removed++;
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogDebug(ex, "Could not prune old series dir {Dir}", dir);
+                        }
                     }
                 }
             }
