@@ -365,14 +365,21 @@ public static class CrossSourceDeduplicator
                             var destStrm = Path.Combine(targetSeasonDir, Path.GetFileName(srcStrm));
                             if (!File.Exists(destStrm))
                             {
-                                File.Move(srcStrm, destStrm);
-                                var srcNfo = Path.ChangeExtension(srcStrm, ".nfo");
-                                var destNfo = Path.ChangeExtension(destStrm, ".nfo");
-                                if (File.Exists(srcNfo) && !File.Exists(destNfo))
+                                try
                                 {
-                                    File.Move(srcNfo, destNfo);
+                                    File.Move(srcStrm, destStrm, overwrite: true);
+                                    var srcNfo = Path.ChangeExtension(srcStrm, ".nfo");
+                                    var destNfo = Path.ChangeExtension(destStrm, ".nfo");
+                                    if (File.Exists(srcNfo) && !File.Exists(destNfo))
+                                    {
+                                        File.Move(srcNfo, destNfo, overwrite: true);
+                                    }
+                                    mergedEps++;
                                 }
-                                mergedEps++;
+                                catch (IOException ex)
+                                {
+                                    logger?.LogDebug(ex, "Could not merge episode {Src} -> {Dest}", srcStrm, destStrm);
+                                }
                             }
                             else
                             {
