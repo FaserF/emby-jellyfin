@@ -388,7 +388,6 @@ cp Jellyfin.Plugin.Emby/bin/Release/net10.0/Jellyfin.Plugin.Emby.pdb /path/to/je
 - **Remote Emby Rate-Limiting:** If your peer Emby server limits connections, increase `ApiRequestDelayMs` (e.g. `100ms` or `200ms`) and increase `SyncIntervalHours` (e.g. `24` or `48`). Ensure `EnableIncrementalSync = true`.
 - **Stream Playback Issues:** If your client cannot reach the peer Emby server directly, set `UseDirectEmbyStreamUrls = false` to route playback through Jellyfin's internal HTTP stream proxy.
 - **Unrequested Items:** Add unwanted TMDb IDs to `ExcludedTmdbIds` in settings or append them to `/data/emby/.embyignore`.
-
 <!-- readme:custom-end -->
 
 <!-- readme:install-start -->
