@@ -464,7 +464,7 @@ public sealed class EmbyApiClient : IDisposable
 
         var isSilo = profile.GetEffectiveServerType() == RemoteServerType.Silo;
         var tokenExpiredForSilo = isSilo && (!profile.LastAuthUtc.HasValue || (DateTime.UtcNow - profile.LastAuthUtc.Value).TotalHours >= 7 || string.IsNullOrWhiteSpace(profile.SiloProfileId));
-        var shouldReauth = forceReauth || profile.NeedsReauthentication() || tokenExpiredForSilo || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid);
+        var shouldReauth = forceReauth || profile.NeedsReauthentication() || tokenExpiredForSilo || string.IsNullOrWhiteSpace(token) || (!isSilo && string.IsNullOrWhiteSpace(uid));
         if (!shouldReauth)
         {
             return (baseUrl, token, uid, srvId);
@@ -946,12 +946,13 @@ public sealed class EmbyApiClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid))
+        var isSilo = profile.GetEffectiveServerType() == RemoteServerType.Silo;
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || (!isSilo && string.IsNullOrWhiteSpace(uid)))
         {
             return new List<EmbyItemDto>();
         }
 
-        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        if (isSilo)
         {
             return await _silo.GetItemsAsync(profile, baseUrl, token, includeItemTypes, parentId, searchTerm, limit, cancellationToken).ConfigureAwait(false);
         }
@@ -1014,12 +1015,13 @@ public sealed class EmbyApiClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid))
+        var isSilo = profile.GetEffectiveServerType() == RemoteServerType.Silo;
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || (!isSilo && string.IsNullOrWhiteSpace(uid)))
         {
             return new List<EmbyItemDto>();
         }
 
-        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        if (isSilo)
         {
             return new List<EmbyItemDto>();
         }
