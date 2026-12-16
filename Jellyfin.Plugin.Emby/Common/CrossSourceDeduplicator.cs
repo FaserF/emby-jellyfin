@@ -285,10 +285,21 @@ public static class CrossSourceDeduplicator
 
                 if (master == null)
                 {
-                    // Auto-remove [AnimeKai-Fill] if a non-fill file for the same SxxExx exists in this master folder
-                    if (!tier.IsReadOnly)
+                    // Always remove redundant .strm files in the same folder when a real video OR primary non-fill file exists for the same SxxExx
+                    foreach (var (epKey, files) in episodes)
                     {
-                        foreach (var (epKey, files) in episodes)
+                        var hasReal = files.Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
+                        if (hasReal)
+                        {
+                            foreach (var strmFile in files.Where(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase)).ToList())
+                            {
+                                DeleteStrmAndNfo(strmFile, logger);
+                                removedEps++;
+                            }
+                            continue;
+                        }
+
+                        if (!tier.IsReadOnly)
                         {
                             var hasPrimary = files.Any(f => !f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase) && !f.Contains("[AnimeKai-EN-Dub]", StringComparison.OrdinalIgnoreCase));
                             if (hasPrimary)
@@ -311,7 +322,9 @@ public static class CrossSourceDeduplicator
                 }
 
                 // Master already exists in a higher-priority tier -> deduplicate & merge missing episodes
-                if (tier.IsReadOnly)
+                var dirHasRealVideos = Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+                    .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
+                if (tier.IsReadOnly && dirHasRealVideos)
                 {
                     foreach (var epKey in episodes.Keys)
                     {
@@ -320,8 +333,15 @@ public static class CrossSourceDeduplicator
                     continue;
                 }
 
-                foreach (var (epKey, strmFiles) in episodes)
+                foreach (var (epKey, epFiles) in episodes)
                 {
+                    var strmFiles = epFiles.Where(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (strmFiles.Count == 0)
+                    {
+                        master.Episodes.Add(epKey);
+                        continue;
+                    }
+
                     if (master.Episodes.Contains(epKey))
                     {
                         // Duplicate episode in lower-priority tier -> delete

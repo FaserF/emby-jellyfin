@@ -205,7 +205,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         var ignored = LoadIgnoredIdentifiers(rootDir, config);
         var changes = 0;
-        var minDate = !isManual && config.EnableIncrementalSync ? lastSync : null;
+        var hasEmptyTarget = (config.EnableSeriesFederation && (!Directory.Exists(tvDir) || Directory.GetDirectories(tvDir).Length == 0))
+            || (config.EnableMoviesFederation && (!Directory.Exists(moviesDir) || Directory.GetDirectories(moviesDir).Length == 0));
+        var minDate = !isManual && config.EnableIncrementalSync && !hasEmptyTarget ? lastSync : null;
         var isFullDownload = config.GetEffectiveSyncMode(profile) == EmbySyncMode.FullDownload;
 
         var localSeriesLocs = LocalLibraryMatcher.GetLocalLocations(libraryManager, "tvshows", "/data/tv");
