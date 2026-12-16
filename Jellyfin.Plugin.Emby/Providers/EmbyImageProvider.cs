@@ -114,6 +114,12 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
             return list;
         }
 
+        // Synthetic ids (e.g. "episode-tvdb-…") have no image endpoint on the remote server: avoid 404 warnings.
+        if (embyId.StartsWith("episode-", StringComparison.OrdinalIgnoreCase) || embyId.Contains("-tvdb-", StringComparison.OrdinalIgnoreCase))
+        {
+            return list;
+        }
+
         var srvType = profile?.GetEffectiveServerType();
         list.Add(new RemoteImageInfo
         {
