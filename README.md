@@ -1,14 +1,27 @@
+<!-- readme:header-start -->
+# emby-jellyfin
+
+<!-- ha-marketplace:exclude-start -->
+[![CI](https://github.com/FaserF/emby-jellyfin/actions/workflows/ci.yml/badge.svg)](https://github.com/FaserF/emby-jellyfin/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/FaserF/emby-jellyfin?style=flat-square)](https://github.com/FaserF/emby-jellyfin/releases)
+[![License](https://img.shields.io/github/license/FaserF/emby-jellyfin.svg?style=flat-square)](LICENSE)
+[![Hermes Agent](https://img.shields.io/badge/managed_by-Hermes_Fleet_AI-blue.svg)](https://github.com/apps/faserf-hermes-agent)
+<!-- ha-marketplace:exclude-end -->
+
+## 🧭 Quick Links
+
+| | | | |
+| :--- | :--- | :--- | :--- |
+| [📖 Repository](https://github.com/FaserF/emby-jellyfin) | [✨ Features](#-features) | [📦 Installation](#-installation) | [🐛 Issues](https://github.com/FaserF/emby-jellyfin/issues) |
+| [🛡️ Security](SECURITY.md) | [🤝 Contributing](#-contributing) | [❤️ Support](#-support-this-project) | [📄 License](#-license) |
+<!-- readme:header-end -->
+
+<!-- readme:custom-start -->
 <div align="center">
 
 # 🎬 Jellyfin Emby Federation & Bridge Plugin (`Jellyfin.Plugin.Emby`)
 
 **Emby, Jellyfin & Silo Server Federation, Metadata Sync, and Stream Bridge for Jellyfin 10.10+ & 12.x**
-
-[![.NET 10.0](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Jellyfin 10.10+ | 12.x](https://img.shields.io/badge/Jellyfin-10.10%2B%20%7C%2012.x-00A4DC?logo=jellyfin&logoColor=white)](https://jellyfin.org/)
-[![Emby Server API](https://img.shields.io/badge/Emby%20API-v4.x%20%2B%20v3.x-52B54B?logo=emby&logoColor=white)](https://emby.media/)
-[![Seerr Guard](https://img.shields.io/badge/Seerr%20Guard-Jellyseerr%20%2B%20Overseerr-E5A00D)](https://github.com/Fallenbagel/jellyseerr)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 *Integrates remote Emby, Jellyfin, and Silo (`/api/v2`) media servers into Jellyfin with automatic server-type detection, per-server dedicated libraries, library include/exclude filtering, 1:1 metadata mirroring, `.strm` direct-play or proxied streaming, Quick Connect pairing, poster & offline-status badges, multi-quality stream selection, configurable API rate-limiting, external web links, and a Seerr / Sonarr / Radarr duplicate request guard.*
 
@@ -375,9 +388,44 @@ cp Jellyfin.Plugin.Emby/bin/Release/net10.0/Jellyfin.Plugin.Emby.pdb /path/to/je
 - **Remote Emby Rate-Limiting:** If your peer Emby server limits connections, increase `ApiRequestDelayMs` (e.g. `100ms` or `200ms`) and increase `SyncIntervalHours` (e.g. `24` or `48`). Ensure `EnableIncrementalSync = true`.
 - **Stream Playback Issues:** If your client cannot reach the peer Emby server directly, set `UseDirectEmbyStreamUrls = false` to route playback through Jellyfin's internal HTTP stream proxy.
 - **Unrequested Items:** Add unwanted TMDb IDs to `ExcludedTmdbIds` in settings or append them to `/data/emby/.embyignore`.
+<!-- readme:custom-end -->
 
----
+<!-- readme:install-start -->
+## 📦 Installation
+
+```bash
+git clone https://github.com/FaserF/emby-jellyfin.git
+cd repo
+```
+<!-- readme:install-end -->
+
+<!-- readme:support-start -->
+## ❤️ Support This Project
+
+> I maintain this project in my **free time** — bug hunting, new features, and testing on real hardware. Every donation helps keep open-source projects independent and 100% free.
+
+<div align="center">
+
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor%20on-GitHub-%23EA4AAA?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/FaserF)&nbsp;&nbsp;
+[![PayPal](https://img.shields.io/badge/Donate%20via-PayPal-%2300457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/FaserF)
+
+</div>
+<!-- readme:support-end -->
+
+<!-- readme:footer-start -->
+## 🤖 Autonomous Agent Commands
+
+Interact with `faserf-hermes-agent[bot]` in issues and pull requests:
+
+- `@faserf-hermes-agent review` — Request an on-demand automated code review.
+- `@faserf-hermes-agent resolve` — Request autonomous investigation and bugfix PR generation.
+- `@faserf-hermes-agent help` — Display supported commands and capabilities.
+
+## 🤝 Contributing
+
+Contributions, issues, and feature requests are welcome via the [issues page](https://github.com/FaserF/emby-jellyfin/issues).
 
 ## 📄 License
 
-This project is licensed under the [MIT License](LICENSE).
+Distributed under the [MIT License](LICENSE).
+<!-- readme:footer-end -->
