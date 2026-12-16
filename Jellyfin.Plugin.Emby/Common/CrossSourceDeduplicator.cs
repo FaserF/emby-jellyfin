@@ -357,15 +357,15 @@ public static class CrossSourceDeduplicator
                     }
                     else if (!master.OwnerTier.IsReadOnly)
                     {
-                        // Partial series: merge missing episode into the highest-priority remote master folder
-                        var targetSeasonDir = LocalLibraryMatcher.ResolveSeasonDirectory(master.SeriesDir, epKey.Season);
-                        Directory.CreateDirectory(targetSeasonDir);
-                        foreach (var srcStrm in strmFiles)
+                        try
                         {
-                            var destStrm = Path.Combine(targetSeasonDir, Path.GetFileName(srcStrm));
-                            if (!File.Exists(destStrm))
+                            // Partial series: merge missing episode into the highest-priority remote master folder
+                            var targetSeasonDir = LocalLibraryMatcher.ResolveSeasonDirectory(master.SeriesDir, epKey.Season);
+                            Directory.CreateDirectory(targetSeasonDir);
+                            foreach (var srcStrm in strmFiles)
                             {
-                                try
+                                var destStrm = Path.Combine(targetSeasonDir, Path.GetFileName(srcStrm));
+                                if (!File.Exists(destStrm))
                                 {
                                     File.Move(srcStrm, destStrm, overwrite: true);
                                     var srcNfo = Path.ChangeExtension(srcStrm, ".nfo");
@@ -376,18 +376,18 @@ public static class CrossSourceDeduplicator
                                     }
                                     mergedEps++;
                                 }
-                                catch (IOException ex)
+                                else
                                 {
-                                    logger?.LogDebug(ex, "Could not merge episode {Src} -> {Dest}", srcStrm, destStrm);
+                                    DeleteStrmAndNfo(srcStrm, logger);
+                                    removedEps++;
                                 }
                             }
-                            else
-                            {
-                                DeleteStrmAndNfo(srcStrm, logger);
-                                removedEps++;
-                            }
+                            master.Episodes.Add(epKey);
                         }
-                        master.Episodes.Add(epKey);
+                        catch (Exception ex)
+                        {
+                            logger?.LogDebug(ex, "Could not merge missing episode into {SeriesDir}", master.SeriesDir);
+                        }
                     }
                 }
 
