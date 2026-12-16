@@ -285,13 +285,14 @@ public static class CrossSourceDeduplicator
 
                 if (master == null)
                 {
-                    // Always remove redundant .strm files in the same folder when a real video OR primary non-fill file exists for the same SxxExx
+                    // Always remove redundant .strm files in the same folder when a real video OR multiple .strm files exist for the same SxxExx
                     foreach (var (epKey, files) in episodes)
                     {
+                        var strmList = files.Where(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase)).ToList();
                         var hasReal = files.Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
                         if (hasReal)
                         {
-                            foreach (var strmFile in files.Where(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase)).ToList())
+                            foreach (var strmFile in strmList)
                             {
                                 DeleteStrmAndNfo(strmFile, logger);
                                 removedEps++;
@@ -299,16 +300,19 @@ public static class CrossSourceDeduplicator
                             continue;
                         }
 
-                        if (!tier.IsReadOnly)
+                        if (strmList.Count > 1)
                         {
-                            var hasPrimary = files.Any(f => !f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase) && !f.Contains("[AnimeKai-EN-Dub]", StringComparison.OrdinalIgnoreCase));
-                            if (hasPrimary)
+                            var ranked = strmList
+                                .OrderByDescending(f => !f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase) && !f.Contains("[AnimeKai-EN-Dub]", StringComparison.OrdinalIgnoreCase))
+                                .ThenByDescending(ScoreDirectoryNfo)
+                                .ThenByDescending(f => f.Contains("[EmbyEpisode-", StringComparison.OrdinalIgnoreCase))
+                                .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
+                                .ToList();
+
+                            foreach (var dupStrm in ranked.Skip(1))
                             {
-                                foreach (var fillFile in files.Where(f => f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase)).ToList())
-                                {
-                                    DeleteStrmAndNfo(fillFile, logger);
-                                    removedEps++;
-                                }
+                                DeleteStrmAndNfo(dupStrm, logger);
+                                removedEps++;
                             }
                         }
                     }
