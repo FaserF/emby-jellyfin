@@ -1,10 +1,10 @@
 <!-- readme:header-start -->
-# repo
+# emby-jellyfin
 
 <!-- ha-marketplace:exclude-start -->
-[![CI](https://github.com/FaserF/repo-template/actions/workflows/ci.yml/badge.svg)](https://github.com/FaserF/repo-template/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/FaserF/repo-template?style=flat-square)](https://github.com/FaserF/repo-template/releases)
-[![License](https://img.shields.io/github/license/FaserF/repo-template.svg?style=flat-square)](LICENSE)
+[![CI](https://github.com/FaserF/emby-jellyfin/actions/workflows/ci.yml/badge.svg)](https://github.com/FaserF/emby-jellyfin/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/FaserF/emby-jellyfin?style=flat-square)](https://github.com/FaserF/emby-jellyfin/releases)
+[![License](https://img.shields.io/github/license/FaserF/emby-jellyfin.svg?style=flat-square)](LICENSE)
 [![Hermes Agent](https://img.shields.io/badge/managed_by-Hermes_Fleet_AI-blue.svg)](https://github.com/apps/faserf-hermes-agent)
 <!-- ha-marketplace:exclude-end -->
 
@@ -12,7 +12,7 @@
 
 | | | | |
 | :--- | :--- | :--- | :--- |
-| [📖 Repository](https://github.com/FaserF/repo-template) | [✨ Features](#-features) | [📦 Installation](#-installation) | [🐛 Issues](https://github.com/FaserF/repo-template/issues) |
+| [📖 Repository](https://github.com/FaserF/emby-jellyfin) | [✨ Features](#-features) | [📦 Installation](#-installation) | [🐛 Issues](https://github.com/FaserF/emby-jellyfin/issues) |
 | [🛡️ Security](SECURITY.md) | [🤝 Contributing](#-contributing) | [❤️ Support](#-support-this-project) | [📄 License](#-license) |
 <!-- readme:header-end -->
 
@@ -394,7 +394,7 @@ cp Jellyfin.Plugin.Emby/bin/Release/net10.0/Jellyfin.Plugin.Emby.pdb /path/to/je
 ## 📦 Installation
 
 ```bash
-git clone https://github.com/FaserF/repo-template.git
+git clone https://github.com/FaserF/emby-jellyfin.git
 cd repo
 ```
 <!-- readme:install-end -->
@@ -423,7 +423,7 @@ Interact with `faserf-hermes-agent[bot]` in issues and pull requests:
 
 ## 🤝 Contributing
 
-Contributions, issues, and feature requests are welcome via the [issues page](https://github.com/FaserF/repo-template/issues).
+Contributions, issues, and feature requests are welcome via the [issues page](https://github.com/FaserF/emby-jellyfin/issues).
 
 ## 📄 License
 
