@@ -167,8 +167,15 @@ public class SyncEmbyLibraryTask : IScheduledTask
         EmbyTransferService? transferService = null,
         HashSet<string>? seenExternalIds = null)
     {
+        var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
+        var (preMoviesDir, preTvDir) = profile != null
+            ? profile.GetStorageDirectories(rootDir)
+            : (Path.Combine(rootDir, "movies"), Path.Combine(rootDir, "tv"));
+        var hasEmptyTarget = (config.EnableSeriesFederation && (!Directory.Exists(preTvDir) || Directory.GetDirectories(preTvDir).Length == 0))
+            || (config.EnableMoviesFederation && (!Directory.Exists(preMoviesDir) || Directory.GetDirectories(preMoviesDir).Length == 0));
+
         var lastSync = profile != null ? profile.LastSyncUtc : config.LastSyncUtc;
-        if (!isManual && config.EnableIncrementalSync && lastSync.HasValue)
+        if (!isManual && !hasEmptyTarget && config.EnableIncrementalSync && lastSync.HasValue)
         {
             var interval = TimeSpan.FromHours(config.SyncIntervalHours > 0 ? config.SyncIntervalHours : 24);
             if (DateTime.UtcNow - lastSync.Value < interval)
@@ -194,10 +201,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             return 0;
         }
 
-        var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
-        var (moviesDir, tvDir) = profile != null
-            ? profile.GetStorageDirectories(rootDir)
-            : (Path.Combine(rootDir, "movies"), Path.Combine(rootDir, "tv"));
+        var (moviesDir, tvDir) = (preMoviesDir, preTvDir);
         Directory.CreateDirectory(moviesDir);
         Directory.CreateDirectory(tvDir);
         var remoteBadge = profile?.GetEffectiveBadgeName();
@@ -205,8 +209,6 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         var ignored = LoadIgnoredIdentifiers(rootDir, config);
         var changes = 0;
-        var hasEmptyTarget = (config.EnableSeriesFederation && (!Directory.Exists(tvDir) || Directory.GetDirectories(tvDir).Length == 0))
-            || (config.EnableMoviesFederation && (!Directory.Exists(moviesDir) || Directory.GetDirectories(moviesDir).Length == 0));
         var minDate = !isManual && config.EnableIncrementalSync && !hasEmptyTarget ? lastSync : null;
         var isFullDownload = config.GetEffectiveSyncMode(profile) == EmbySyncMode.FullDownload;
 
