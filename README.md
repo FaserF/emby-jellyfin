@@ -23,7 +23,6 @@
 
 **Emby, Jellyfin & Silo Server Federation, Metadata Sync, and Stream Bridge for Jellyfin 10.10+ & 12.x**
 
-
 *Integrates remote Emby, Jellyfin, and Silo (`/api/v2`) media servers into Jellyfin with automatic server-type detection, per-server dedicated libraries, library include/exclude filtering, 1:1 metadata mirroring, `.strm` direct-play or proxied streaming, Quick Connect pairing, poster & offline-status badges, multi-quality stream selection, configurable API rate-limiting, external web links, and a Seerr / Sonarr / Radarr duplicate request guard.*
 
 </div>
@@ -390,11 +389,6 @@ cp Jellyfin.Plugin.Emby/bin/Release/net10.0/Jellyfin.Plugin.Emby.pdb /path/to/je
 - **Stream Playback Issues:** If your client cannot reach the peer Emby server directly, set `UseDirectEmbyStreamUrls = false` to route playback through Jellyfin's internal HTTP stream proxy.
 - **Unrequested Items:** Add unwanted TMDb IDs to `ExcludedTmdbIds` in settings or append them to `/data/emby/.embyignore`.
 
----
-
-## 📄 License
-
-This project is licensed under the [MIT License](LICENSE).
 <!-- readme:custom-end -->
 
 <!-- readme:install-start -->
