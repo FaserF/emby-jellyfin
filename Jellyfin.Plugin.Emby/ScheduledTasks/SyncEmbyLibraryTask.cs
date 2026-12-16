@@ -1053,10 +1053,11 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
 
         var refreshed = 0;
+        var seenFolders = new HashSet<Guid>();
         foreach (var path in targetPaths.Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (libraryManager.FindByPath(path, true) is Folder folder)
+            if (libraryManager.FindByPath(path, true) is Folder folder && seenFolders.Add(folder.Id))
             {
                 try
                 {
@@ -1068,6 +1069,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     };
                     await folder.ValidateChildren(new Progress<double>(), opts, recursive: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                     refreshed++;
+                    await Task.Delay(25, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

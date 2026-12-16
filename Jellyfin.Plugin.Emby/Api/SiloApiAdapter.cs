@@ -279,28 +279,50 @@ internal sealed class SiloApiAdapter
             // Bulk episode sync across all Silo series (used by SyncEmbyLibraryTask)
             var allSeries = await GetItemsAsync(profile, baseUrl, token, "Series", null, searchTerm, null, cancellationToken).ConfigureAwait(false);
             var eligibleSeries = allSeries
-                .Where(s => !string.IsNullOrWhiteSpace(s.Id) && profile.MatchesSeriesYearFilter(s))
+                .Where(s => !string.IsNullOrWhiteSpace(s.Id) &&
+                            !profile.IsSeriesTitleExcluded(s.Name) &&
+                            profile.MatchesSeriesYearFilter(s))
                 .ToList();
 
-            var gate = new SemaphoreSlim(8, 8);
+            using var gate = new SemaphoreSlim(3, 3);
             var lockObj = new object();
             var tasks = eligibleSeries.Select(async series =>
             {
                 await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
+                    if (profile.ApiRequestDelayMs > 0)
+                    {
+                        await EmbyApiClient.DelayWithJitterAsync(Math.Min(profile.ApiRequestDelayMs, 250), cancellationToken).ConfigureAwait(false);
+                    }
+
                     var seasons = await GetSeasonsAsync(baseUrl, token, profile.SiloProfileId, series.Id, cancellationToken).ConfigureAwait(false);
+                    var seriesEpisodes = new List<EmbyItemDto>();
                     foreach (var season in seasons)
                     {
                         var eps = await GetEpisodesAsync(baseUrl, token, profile.SiloProfileId, series.Id, season.SeasonNumber, cancellationToken).ConfigureAwait(false);
+                        foreach (var ep in eps)
+                        {
+                            var mapped = MapEpisode(ep, series.Id, season.ContentId, profile.ServerId, baseUrl);
+                            mapped.SeriesName = series.Name;
+                            seriesEpisodes.Add(mapped);
+                        }
+
+                        if (profile.MaxEpisodeCount > 0 && seriesEpisodes.Count > profile.MaxEpisodeCount)
+                        {
+                            seriesEpisodes.Clear();
+                            break;
+                        }
+                    }
+
+                    if (seriesEpisodes.Count > 0)
+                    {
                         lock (lockObj)
                         {
-                            foreach (var ep in eps)
+                            foreach (var mapped in seriesEpisodes)
                             {
-                                if (seenIds.Add(ep.ContentId))
+                                if (seenIds.Add(mapped.Id))
                                 {
-                                    var mapped = MapEpisode(ep, series.Id, season.ContentId, profile.ServerId, baseUrl);
-                                    mapped.SeriesName = series.Name;
                                     results.Add(mapped);
                                 }
                             }
