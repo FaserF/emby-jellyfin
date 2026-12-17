@@ -1,0 +1,78 @@
+using FluentAssertions;
+using Jellyfin.Plugin.Emby.Common;
+using Jellyfin.Plugin.Emby.Configuration;
+using Jellyfin.Plugin.Emby.Models;
+using Xunit;
+
+namespace Jellyfin.Plugin.Emby.Tests;
+
+public class SeerrScoringAndPolicyTests
+{
+    [Fact]
+    public void ScoreCandidate_ShouldPreferRealFileAndHigherQuality()
+    {
+        var profile = new SeerrQualityProfile
+        {
+            CutoffQuality = "1080p",
+            PreferredLanguages = "de,en",
+            RealFileWeight = 500,
+            StrmFileWeight = 0,
+            FullSeriesBonus = 350
+        };
+
+        var real1080 = SeerrScoringEngine.ScoreCandidate(
+            new SeerrScoringEngine.CandidateInfo(
+                ProviderName: "Local",
+                ProviderPriority: 10,
+                IsRealFile: true,
+                QualityHeight: 1080,
+                Languages: new[] { "de" },
+                IsFullSeries: true,
+                IsFullSeason: true,
+                EpisodeCount: 12,
+                ExpectedEpisodeCount: 12,
+                Title: "Blue Box"),
+            profile);
+
+        var strm720 = SeerrScoringEngine.ScoreCandidate(
+            new SeerrScoringEngine.CandidateInfo(
+                ProviderName: "Remote",
+                ProviderPriority: 30,
+                IsRealFile: false,
+                QualityHeight: 720,
+                Languages: new[] { "en" },
+                IsFullSeries: false,
+                IsFullSeason: false,
+                EpisodeCount: 6,
+                ExpectedEpisodeCount: 12,
+                Title: "Blue Box"),
+            profile);
+
+        real1080.TotalScore.Should().BeGreaterThan(strm720.TotalScore);
+        real1080.MeetsCutoff.Should().BeTrue();
+    }
+
+    [Fact]
+    public void EmbyServerProfile_ShouldEnforceExcludedTitlesAndMaxEpisodes()
+    {
+        var profile = new EmbyServerProfile
+        {
+            Name = "Test",
+            MinReleaseYear = 2009,
+            MaxEpisodeCount = 400,
+            ExcludedSeriesTitles = "NINTEEN 19, Golgo 13, Lucky Star"
+        };
+
+        profile.IsSeriesTitleExcluded("Golgo 13").Should().BeTrue();
+        profile.IsSeriesTitleExcluded("Lucky Star (2007)").Should().BeTrue();
+        profile.IsSeriesTitleExcluded("Blue Box").Should().BeFalse();
+
+        var blueBox = new EmbyItemDto { Name = "Blue Box", ProductionYear = 2024 };
+        var excluded = new EmbyItemDto { Name = "Golgo 13", ProductionYear = 2015 };
+        var oversizedEpisodes = Enumerable.Range(1, 401).Select(i => new EmbyItemDto { Id = i.ToString() }).ToList();
+
+        profile.MatchesSeriesPolicy(blueBox, null).Should().BeTrue();
+        profile.MatchesSeriesPolicy(blueBox, oversizedEpisodes).Should().BeFalse();
+        profile.MatchesSeriesPolicy(excluded, null).Should().BeFalse();
+    }
+}

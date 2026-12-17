@@ -87,6 +87,8 @@
                                     <div class="inputContainer"><label class="inputLabel" for="srvUsername">Username</label><input is="emby-input" type="text" id="srvUsername" /></div>
                                     <div class="inputContainer"><label class="inputLabel" for="srvPassword">Password (leave blank to keep)</label><input is="emby-input" type="password" id="srvPassword" /></div>
                                     <div class="inputContainer"><label class="inputLabel" for="srvApiKey">API Key (optional)</label><input is="emby-input" type="text" id="srvApiKey" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvMaxEpisodeCount">Max Episodes / Series (0=Unlimited)</label><input is="emby-input" type="number" id="srvMaxEpisodeCount" min="0" max="10000" /></div>
+                                    <div class="inputContainer"><label class="inputLabel" for="srvExcludedSeriesTitles">Excluded Series (comma-separated)</label><input is="emby-input" type="text" id="srvExcludedSeriesTitles" placeholder="Title A, Title B" /></div>
                                 </div>
                                 <div class="mf-grid-2" style="margin-top:8px;">
                                     <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="srvEnabled" /><span>Enabled</span></label>
@@ -402,7 +404,7 @@
                     var srv = idx >= 0 && cachedServerProfiles[idx] ? cachedServerProfiles[idx] : {
                         name: "", serverUrl: "", serverType: "Auto", priority: 20, minReleaseYear: 2009, allowedAudioLanguages: "",
                         apiRequestDelayMs: 350, libraryMode: "Dedicated", moviesLibraryName: "", seriesLibraryName: "",
-                        username: "", apiKey: "", enabled: true, includeUnknownYear: true
+                        username: "", apiKey: "", maxEpisodeCount: 0, excludedSeriesTitles: "", enabled: true, includeUnknownYear: true
                     };
                     page.querySelector("#srvEditorTitle").textContent = idx >= 0 ? ("Edit: " + srv.name) : "Add New Server";
                     setVal(page, "#srvName", srv.name || "");
@@ -419,6 +421,8 @@
                     setVal(page, "#srvUsername", srv.username || "");
                     setVal(page, "#srvPassword", "");
                     setVal(page, "#srvApiKey", srv.apiKey || "");
+                    setVal(page, "#srvMaxEpisodeCount", srv.maxEpisodeCount !== undefined ? srv.maxEpisodeCount : 0);
+                    setVal(page, "#srvExcludedSeriesTitles", srv.excludedSeriesTitles || "");
                     setChk(page, "#srvEnabled", srv.enabled !== false);
                     setChk(page, "#srvIncludeUnknownYear", srv.includeUnknownYear !== false);
                 }
@@ -634,6 +638,8 @@
                         seriesLibraryName: getVal(pageElem, "#srvSeriesLib").trim(),
                         username: getVal(pageElem, "#srvUsername").trim(),
                         apiKey: getVal(pageElem, "#srvApiKey").trim(),
+                        maxEpisodeCount: parseInt(getVal(pageElem, "#srvMaxEpisodeCount", "0"), 10) || 0,
+                        excludedSeriesTitles: getVal(pageElem, "#srvExcludedSeriesTitles").trim(),
                         enabled: getChk(pageElem, "#srvEnabled"),
                         includeUnknownYear: getChk(pageElem, "#srvIncludeUnknownYear")
                     });
