@@ -504,11 +504,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
                 else
                 {
-                    var fallbackFolder = $"{SanitizeFileName(ep.SeriesName ?? "Unknown Series")} [embyseriesid-{(!string.IsNullOrWhiteSpace(sid) ? sid : ep.Id)}]";
-                    activeSeriesDirs.Add(fallbackFolder);
-                    sDir = Path.Combine(tvDir, fallbackFolder);
-                    localVideos = new HashSet<(int, int)>();
-                    seriesMap[sid] = (sDir, false, localVideos);
+                    // Never synthesize "Unknown Series" fallback folders for excluded/filtered or orphan episodes.
+                    continue;
                 }
 
                 var seasonNum = ep.ParentIndexNumber ?? 1;
@@ -938,7 +935,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
             foreach (var dir in Directory.GetDirectories(tvDir))
             {
                 var dirName = Path.GetFileName(dir);
-                var policyExcluded = profile.IsSeriesTitleExcluded(dirName);
+                var policyExcluded = dirName.StartsWith("Unknown Series", StringComparison.OrdinalIgnoreCase)
+                                     || profile.IsSeriesTitleExcluded(dirName);
                 if (!policyExcluded && profile.MaxEpisodeCount > 0)
                 {
                     var strmCount = Directory.EnumerateFiles(dir, "*.strm", SearchOption.AllDirectories)

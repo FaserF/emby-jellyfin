@@ -323,6 +323,14 @@ public class EmbyStartupService : IHostedService
                     config).ConfigureAwait(false);
             }
 
+            foreach (var profile in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.MergeIntoMain))
+            {
+                var (profileMoviesDir, profileTvDir) = profile.GetStorageDirectories(rootDir);
+                Directory.CreateDirectory(profileMoviesDir);
+                Directory.CreateDirectory(profileTvDir);
+                AttachPathsToMainLibraries(vfs, profileMoviesDir, profileTvDir, config);
+            }
+
             var targetMoviesName = !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)";
             var targetSeriesName = !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)";
             if (config.EnableMoviesFederation)
@@ -401,6 +409,32 @@ public class EmbyStartupService : IHostedService
             var seriesOpts = BuildFastEmbyLibraryOptions(tvDir, "Series");
             await _libraryManager.AddVirtualFolder(seriesLibName, CollectionTypeOptions.tvshows, seriesOpts, true).ConfigureAwait(false);
             _logger.LogInformation("Created dedicated Jellyfin library '{Library}' pointing to {Path}", seriesLibName, tvDir);
+        }
+    }
+
+    private void AttachPathsToMainLibraries(
+        IReadOnlyList<VirtualFolderInfo> vfs,
+        string moviesDir,
+        string tvDir,
+        PluginConfiguration config)
+    {
+        var moviesVf = vfs.FirstOrDefault(v => string.Equals(v.Name, "Filme", StringComparison.OrdinalIgnoreCase))
+                       ?? vfs.FirstOrDefault(v => string.Equals(v.Name, "Movies", StringComparison.OrdinalIgnoreCase))
+                       ?? vfs.FirstOrDefault(v => v.CollectionType == CollectionTypeOptions.movies || string.Equals(v.CollectionType?.ToString(), "movies", StringComparison.OrdinalIgnoreCase));
+        if (moviesVf != null && config.EnableMoviesFederation && (moviesVf.Locations == null || !moviesVf.Locations.Contains(moviesDir)))
+        {
+            _libraryManager.AddMediaPath(moviesVf.Name, new MediaPathInfo { Path = moviesDir });
+            _logger.LogInformation("Merged profile movies path {Path} into main library '{Library}'", moviesDir, moviesVf.Name);
+        }
+
+        var seriesVf = vfs.FirstOrDefault(v => string.Equals(v.Name, "Serien", StringComparison.OrdinalIgnoreCase))
+                       ?? vfs.FirstOrDefault(v => string.Equals(v.Name, "Shows", StringComparison.OrdinalIgnoreCase))
+                       ?? vfs.FirstOrDefault(v => string.Equals(v.Name, "TV", StringComparison.OrdinalIgnoreCase))
+                       ?? vfs.FirstOrDefault(v => v.CollectionType == CollectionTypeOptions.tvshows || string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase));
+        if (seriesVf != null && config.EnableSeriesFederation && (seriesVf.Locations == null || !seriesVf.Locations.Contains(tvDir)))
+        {
+            _libraryManager.AddMediaPath(seriesVf.Name, new MediaPathInfo { Path = tvDir });
+            _logger.LogInformation("Merged profile series path {Path} into main library '{Library}'", tvDir, seriesVf.Name);
         }
     }
 

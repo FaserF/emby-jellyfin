@@ -65,7 +65,9 @@ public class SeerrScoringAndPolicyTests
 
         profile.IsSeriesTitleExcluded("Golgo 13").Should().BeTrue();
         profile.IsSeriesTitleExcluded("Lucky Star (2007)").Should().BeTrue();
+        profile.IsSeriesTitleExcluded("Lucky☆Star (2007) [tvdbid-80177]").Should().BeTrue();
         profile.IsSeriesTitleExcluded("Blue Box").Should().BeFalse();
+        ProfileLibraryMode.MergeIntoMain.Should().BeDefined();
 
         var blueBox = new EmbyItemDto { Name = "Blue Box", ProductionYear = 2024 };
         var excluded = new EmbyItemDto { Name = "Golgo 13", ProductionYear = 2015 };

@@ -19,7 +19,8 @@ public enum RemoteServerType
 public enum ProfileLibraryMode
 {
     Shared = 0,
-    Dedicated = 1
+    Dedicated = 1,
+    MergeIntoMain = 2
 }
 
 public class EmbyServerProfile
@@ -319,9 +320,41 @@ public class EmbyServerProfile
             return false;
         }
 
+        static string NormalizeTitle(string input)
+        {
+            var sb = new System.Text.StringBuilder(input.Length);
+            var lastSpace = false;
+            foreach (var ch in input)
+            {
+                if (char.IsLetterOrDigit(ch))
+                {
+                    sb.Append(char.ToLowerInvariant(ch));
+                    lastSpace = false;
+                }
+                else if (!lastSpace)
+                {
+                    sb.Append(' ');
+                    lastSpace = true;
+                }
+            }
+            return sb.ToString().Trim();
+        }
+
+        var normalizedTitle = NormalizeTitle(title);
         foreach (var raw in ExcludedSeriesTitles.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            if (!string.IsNullOrWhiteSpace(raw) && title.Contains(raw, StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            if (title.Contains(raw, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var normRaw = NormalizeTitle(raw);
+            if (!string.IsNullOrWhiteSpace(normRaw) && normalizedTitle.Contains(normRaw, StringComparison.Ordinal))
             {
                 return true;
             }
