@@ -341,6 +341,7 @@ public class EmbyServerProfile
         }
 
         var normalizedTitle = NormalizeTitle(title);
+        var paddedTitle = $" {normalizedTitle} ";
         foreach (var raw in ExcludedSeriesTitles.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (string.IsNullOrWhiteSpace(raw))
@@ -348,13 +349,25 @@ public class EmbyServerProfile
                 continue;
             }
 
-            if (title.Contains(raw, StringComparison.OrdinalIgnoreCase))
+            var normRaw = NormalizeTitle(raw);
+            if (string.IsNullOrWhiteSpace(normRaw))
             {
-                return true;
+                continue;
             }
 
-            var normRaw = NormalizeTitle(raw);
-            if (!string.IsNullOrWhiteSpace(normRaw) && normalizedTitle.Contains(normRaw, StringComparison.Ordinal))
+            // Require whole-word boundary match for short single tokens (e.g. "Nana" must not exclude "Banana Fish").
+            if (normRaw.Length <= 5 && !normRaw.Contains(' ', StringComparison.Ordinal))
+            {
+                if (paddedTitle.Contains($" {normRaw} ", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (title.Contains(raw, StringComparison.OrdinalIgnoreCase) ||
+                normalizedTitle.Contains(normRaw, StringComparison.Ordinal))
             {
                 return true;
             }
