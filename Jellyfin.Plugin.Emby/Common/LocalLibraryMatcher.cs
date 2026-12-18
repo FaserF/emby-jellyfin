@@ -75,6 +75,48 @@ public static class LocalLibraryMatcher
         return Path.Combine(seriesDir, $"Season {seasonNum:D2}");
     }
 
+    public static bool HasExistingNonEmbyEpisodeFile(string seasonDir, int seasonNum, int epNum)
+    {
+        if (!Directory.Exists(seasonDir))
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(seasonDir, "*.*", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileName(file);
+                if (name.Contains("[EmbyEpisode-", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var ext = Path.GetExtension(file);
+                if (!VideoExtensions.Contains(ext) && !string.Equals(ext, ".strm", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var m = SeasonEpRegex.Match(name);
+                if (m.Success &&
+                    int.TryParse(m.Groups["season"].Value, out var s) &&
+                    int.TryParse(m.Groups["episode"].Value, out var e) &&
+                    s == seasonNum &&
+                    e == epNum)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
     public static string NormalizeTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title))

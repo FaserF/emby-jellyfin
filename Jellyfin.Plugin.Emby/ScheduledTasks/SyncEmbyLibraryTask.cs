@@ -510,12 +510,50 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
                 var seasonNum = ep.ParentIndexNumber ?? 1;
                 var epNum = ep.IndexNumber ?? 1;
+
+                // Reconcile Emby absolute numbering (e.g. S01E13..E25) against existing split seasons (e.g. S02E01..E13) in merged libraries.
+                if (isMerged && seasonNum == 1 && localVideos.Count > 0)
+                {
+                    var s1Max = localVideos.Where(v => v.Item1 == 1).Select(v => v.Item2).DefaultIfEmpty(0).Max();
+                    var hasSplitSeason = localVideos.Any(v => v.Item1 >= 2);
+                    if (hasSplitSeason && s1Max > 0 && epNum > s1Max)
+                    {
+                        var remaining = epNum - s1Max;
+                        var nextSeason = 2;
+                        while (remaining > 0)
+                        {
+                            var nextMax = localVideos.Where(v => v.Item1 == nextSeason).Select(v => v.Item2).DefaultIfEmpty(0).Max();
+                            if (nextMax <= 0)
+                            {
+                                seasonNum = nextSeason;
+                                epNum = remaining;
+                                break;
+                            }
+
+                            if (remaining <= nextMax)
+                            {
+                                seasonNum = nextSeason;
+                                epNum = remaining;
+                                break;
+                            }
+
+                            remaining -= nextMax;
+                            nextSeason++;
+                        }
+                    }
+                }
+
                 var seasonDir = LocalLibraryMatcher.ResolveSeasonDirectory(sDir, seasonNum);
 
                 if (isMerged && localVideos.Contains((seasonNum, epNum)))
                 {
                     // Prio 1: Local video exists! Clean up any stale strm and skip
                     LocalLibraryMatcher.CleanupStaleStrm(seasonDir, seasonNum, epNum, logger);
+                    continue;
+                }
+
+                if (isMerged && LocalLibraryMatcher.HasExistingNonEmbyEpisodeFile(seasonDir, seasonNum, epNum))
+                {
                     continue;
                 }
 
