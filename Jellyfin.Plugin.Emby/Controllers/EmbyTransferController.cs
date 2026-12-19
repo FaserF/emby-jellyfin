@@ -228,7 +228,64 @@ public class EmbyTransferController : ControllerBase
             return Forbid();
         }
 
-        return Ok(new { Jobs = _transferService.GetJobs() });
+        return Ok(new { Jobs = _transferService.GetJobs(), Stats = _transferService.GetStats() });
+    }
+
+    [HttpGet("transfers/stats")]
+    public ActionResult GetTransferStats()
+    {
+        if (!IsAdminCaller())
+        {
+            return Forbid();
+        }
+
+        return Ok(_transferService.GetStats());
+    }
+
+    [HttpGet("collections")]
+    public async Task<ActionResult> GetCollections(
+        [FromQuery] string? serverId = null,
+        [FromQuery] string? type = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAdminCaller())
+        {
+            return Forbid();
+        }
+
+        var profile = _coordinator.ResolveProfile(serverId);
+        if (profile == null)
+        {
+            return NotFound(new { Error = "Emby server profile not found." });
+        }
+
+        using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
+        var items = await client.GetCollectionsAsync(profile, type, cancellationToken).ConfigureAwait(false);
+        return Ok(new
+        {
+            ServerProfileId = profile.Id,
+            ServerName = profile.Name,
+            Collections = items.Select(i => new { i.Id, i.Name, i.Type, i.Overview, i.ProductionYear })
+        });
+    }
+
+    [HttpPost("transfers/enqueue-collection")]
+    public async Task<ActionResult> EnqueueCollection(
+        [FromBody] EnqueueCollectionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAdminCaller())
+        {
+            return Forbid();
+        }
+
+        var (enqueuedCount, skippedOwnedCount, jobs) = await _transferService.EnqueueCollectionAsync(request, cancellationToken).ConfigureAwait(false);
+        return Ok(new
+        {
+            EnqueuedCount = enqueuedCount,
+            SkippedOwnedCount = skippedOwnedCount,
+            Jobs = jobs
+        });
     }
 
     [HttpPost("transfers/enqueue")]

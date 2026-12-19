@@ -902,7 +902,8 @@ public sealed class EmbyApiClient : IDisposable
         EmbyServerProfile profile,
         string embyItemId,
         long? rangeStart = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ifRange = null)
     {
         var target = await ResolveStreamTargetAsync(profile, embyItemId, null, cancellationToken).ConfigureAwait(false);
         if (target == null)
@@ -923,6 +924,10 @@ public sealed class EmbyApiClient : IDisposable
         if (rangeStart.HasValue && rangeStart.Value > 0)
         {
             req.Headers.Range = new RangeHeaderValue(rangeStart.Value, null);
+            if (!string.IsNullOrWhiteSpace(ifRange) && EntityTagHeaderValue.TryParse(ifRange, out var etag))
+            {
+                req.Headers.IfRange = new RangeConditionHeaderValue(etag);
+            }
         }
 
         var resp = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
@@ -934,6 +939,21 @@ public sealed class EmbyApiClient : IDisposable
         resp.Dispose();
         return null;
     }
+
+    public Task<List<EmbyItemDto>> GetCollectionsAsync(
+        EmbyServerProfile profile,
+        string? itemTypes = null,
+        CancellationToken cancellationToken = default)
+    {
+        var types = string.IsNullOrWhiteSpace(itemTypes) ? "BoxSet,Playlist" : itemTypes;
+        return GetItemsForProfileAsync(profile, types, limit: 200, cancellationToken: cancellationToken);
+    }
+
+    public Task<List<EmbyItemDto>> GetCollectionItemsAsync(
+        EmbyServerProfile profile,
+        string collectionId,
+        CancellationToken cancellationToken = default)
+        => GetItemsForProfileAsync(profile, "Movie,Episode,Series", parentId: collectionId, limit: 500, cancellationToken: cancellationToken);
 
     public async Task<List<EmbyItemDto>> GetItemsForProfileAsync(
         EmbyServerProfile profile,

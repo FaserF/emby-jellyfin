@@ -21,8 +21,10 @@ public sealed class EmbyTransferService : BackgroundService
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly ConcurrentDictionary<string, EmbyTransferJob> _jobs = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeTokens = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxAutoRetries = 5;
     private readonly object _persistLock = new();
     private readonly string _stateFilePath;
+    private long _bytesTransferredAllTime;
 
     public EmbyTransferService(
         IHttpClientFactory httpClientFactory,
@@ -44,6 +46,101 @@ public sealed class EmbyTransferService : BackgroundService
 
     public IReadOnlyList<EmbyTransferJob> GetJobs()
         => _jobs.Values.OrderByDescending(j => j.CreatedUtc).ToList();
+
+    public EmbyTransferStats GetStats()
+    {
+        var all = _jobs.Values.ToList();
+        var active = all.Where(j => j.Status == TransferStatus.Downloading).ToList();
+        var queued = all.Where(j => j.Status == TransferStatus.Queued).ToList();
+        var completedCount = all.Count(j => j.Status == TransferStatus.Completed);
+        var failedCount = all.Count(j => j.Status == TransferStatus.Failed);
+        var totalDone = active.Sum(j => j.DownloadedBytes) + all.Where(j => j.Status == TransferStatus.Completed).Sum(j => j.DownloadedBytes);
+        var totalQueued = active.Sum(j => Math.Max(0, j.TotalBytes - j.DownloadedBytes)) + queued.Sum(j => Math.Max(0, j.TotalBytes - j.DownloadedBytes));
+        var avgSpeed = active.Sum(j => j.BytesPerSecond);
+        double? eta = avgSpeed > 1.0 && totalQueued > 0 ? totalQueued / avgSpeed : null;
+        return new EmbyTransferStats(
+            ActiveCount: active.Count,
+            QueuedCount: queued.Count,
+            CompletedCount: completedCount,
+            FailedCount: failedCount,
+            TotalBytesDone: totalDone,
+            TotalBytesQueued: totalQueued,
+            AvgBytesPerSecond: avgSpeed,
+            EtaSeconds: eta,
+            BytesTransferredAllTime: Interlocked.Read(ref _bytesTransferredAllTime));
+    }
+
+    public async Task<(int EnqueuedCount, int SkippedOwnedCount, List<EmbyTransferJob> Jobs)> EnqueueCollectionAsync(
+        EnqueueCollectionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var profile = _coordinator.ResolveProfile(request.ServerProfileId);
+        if (profile == null || string.IsNullOrWhiteSpace(request.CollectionId))
+        {
+            return (0, 0, new List<EmbyTransferJob>());
+        }
+
+        using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
+        var items = await client.GetCollectionItemsAsync(profile, request.CollectionId, cancellationToken).ConfigureAwait(false);
+        var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var root = string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? "/data/emby" : config.StrmLibraryPath.TrimEnd('/', '\\');
+        var enqueued = new List<EmbyTransferJob>();
+        var skipped = 0;
+
+        foreach (var item in items)
+        {
+            if (string.Equals(item.Type, "Series", StringComparison.OrdinalIgnoreCase))
+            {
+                var eps = await client.GetItemsForProfileAsync(profile, "Episode", parentId: item.Id, limit: 500, cancellationToken: cancellationToken).ConfigureAwait(false);
+                foreach (var ep in eps)
+                {
+                    var extEp = ResolveExtension(ep);
+                    var targetEp = BuildDefaultTargetPath(root, ep, extEp);
+                    if (request.SkipOwned && File.Exists(targetEp))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    enqueued.Add(EnqueueJob(new EmbyTransferJob
+                    {
+                        ServerProfileId = profile.Id,
+                        ServerName = profile.Name,
+                        EmbyItemId = ep.Id,
+                        Title = ep.Name,
+                        MediaType = ep.Type,
+                        TargetPath = targetEp,
+                        TempPartPath = $"{targetEp}.part",
+                        StrmPathToRemove = Path.ChangeExtension(targetEp, ".strm")
+                    }));
+                }
+
+                continue;
+            }
+
+            var ext = ResolveExtension(item);
+            var targetPath = BuildDefaultTargetPath(root, item, ext);
+            if (request.SkipOwned && File.Exists(targetPath))
+            {
+                skipped++;
+                continue;
+            }
+
+            enqueued.Add(EnqueueJob(new EmbyTransferJob
+            {
+                ServerProfileId = profile.Id,
+                ServerName = profile.Name,
+                EmbyItemId = item.Id,
+                Title = item.Name,
+                MediaType = item.Type,
+                TargetPath = targetPath,
+                TempPartPath = $"{targetPath}.part",
+                StrmPathToRemove = Path.ChangeExtension(targetPath, ".strm")
+            }));
+        }
+
+        return (enqueued.Count, skipped, enqueued);
+    }
 
     public EmbyTransferJob EnqueueJob(EmbyTransferJob job)
     {
@@ -252,14 +349,25 @@ public sealed class EmbyTransferService : BackgroundService
             using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
             client.HttpClient.Timeout = TimeSpan.FromHours(6);
 
-            using var resp = await client.OpenDownloadResponseAsync(profile, job.EmbyItemId, existingLength, ct).ConfigureAwait(false);
+            using var resp = await client.OpenDownloadResponseAsync(profile, job.EmbyItemId, existingLength, ct, ifRange: job.ETag).ConfigureAwait(false);
             if (resp == null)
             {
                 MarkFailed(job, "Remote Emby server returned an unsuccessful download response.");
                 return;
             }
 
+            var responseETag = resp.Headers.ETag?.ToString();
+            if (!string.IsNullOrWhiteSpace(responseETag))
+            {
+                job.ETag = responseETag;
+            }
+
             var isResume = resp.StatusCode == HttpStatusCode.PartialContent && existingLength > 0;
+            if (existingLength > 0 && !isResume)
+            {
+                _logger.LogInformation("Remote file changed or server ignored Range for {Title}; restarting download from byte 0.", job.Title);
+                existingLength = 0;
+            }
             var contentLength = resp.Content.Headers.ContentLength;
             if (isResume && contentLength.HasValue)
             {
@@ -311,7 +419,17 @@ public sealed class EmbyTransferService : BackgroundService
                 }
             }
 
+            if (job.TotalBytes > 0 && File.Exists(job.TempPartPath))
+            {
+                var actualSize = new FileInfo(job.TempPartPath).Length;
+                if (actualSize != job.TotalBytes)
+                {
+                    throw new IOException($"Incomplete download: expected {job.TotalBytes} bytes, got {actualSize} bytes.");
+                }
+            }
+
             File.Move(job.TempPartPath, job.TargetPath, overwrite: true);
+            Interlocked.Add(ref _bytesTransferredAllTime, job.DownloadedBytes);
             var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
             if (config.AutoRemoveStrmOnDownload &&
                 !string.IsNullOrWhiteSpace(job.StrmPathToRemove) &&
@@ -338,7 +456,32 @@ public sealed class EmbyTransferService : BackgroundService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Transfer failed for {Title} ({JobId})", job.Title, job.JobId);
-            MarkFailed(job, ex.Message);
+            if (job.RetryCount < MaxAutoRetries && job.Status != TransferStatus.Cancelled && !stoppingToken.IsCancellationRequested)
+            {
+                job.RetryCount++;
+                var delaySec = Math.Min(60, (int)Math.Pow(2, job.RetryCount));
+                job.Status = TransferStatus.Queued;
+                job.ErrorMessage = $"Retry {job.RetryCount}/{MaxAutoRetries} in {delaySec}s: {ex.Message}";
+                job.BytesPerSecond = 0;
+                job.UpdatedUtc = DateTime.UtcNow;
+                SaveState();
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(delaySec), stoppingToken).ConfigureAwait(false);
+                        _queue.Writer.TryWrite(job.JobId);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // Host shutting down
+                    }
+                }, stoppingToken);
+            }
+            else
+            {
+                MarkFailed(job, ex.Message);
+            }
         }
         finally
         {
@@ -389,7 +532,21 @@ public sealed class EmbyTransferService : BackgroundService
         {
             if (!File.Exists(_stateFilePath)) return;
             var json = File.ReadAllText(_stateFilePath);
-            var list = JsonSerializer.Deserialize<List<EmbyTransferJob>>(json);
+            List<EmbyTransferJob>? list = null;
+            if (json.TrimStart().StartsWith('{'))
+            {
+                var env = JsonSerializer.Deserialize<TransferStateEnvelope>(json);
+                if (env != null)
+                {
+                    _bytesTransferredAllTime = env.BytesTransferredAllTime;
+                    list = env.Jobs;
+                }
+            }
+            else
+            {
+                list = JsonSerializer.Deserialize<List<EmbyTransferJob>>(json);
+            }
+
             if (list == null) return;
             foreach (var job in list)
             {
@@ -414,7 +571,12 @@ public sealed class EmbyTransferService : BackgroundService
                     Directory.CreateDirectory(dir);
                 }
 
-                var json = JsonSerializer.Serialize(_jobs.Values.ToList());
+                var envelope = new TransferStateEnvelope
+                {
+                    BytesTransferredAllTime = Interlocked.Read(ref _bytesTransferredAllTime),
+                    Jobs = _jobs.Values.ToList()
+                };
+                var json = JsonSerializer.Serialize(envelope);
                 File.WriteAllText(_stateFilePath, json);
             }
             catch (Exception ex)

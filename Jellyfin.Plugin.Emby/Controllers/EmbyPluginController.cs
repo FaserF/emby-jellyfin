@@ -355,21 +355,40 @@ public class EmbyPluginController : ControllerBase
                 : "Movie,Series,Episode";
 
         var results = await client.GetItemsAsync(itemTypes, searchTerm: q.Trim(), limit: Math.Clamp(limit, 1, 60), cancellationToken: cancellationToken).ConfigureAwait(false);
-        var mapped = results.Select(it => new
+        var mapped = results.Select(it =>
         {
-            id = it.Id,
-            name = it.Name,
-            seriesName = it.SeriesName,
-            type = it.Type,
-            year = it.ProductionYear,
-            overview = it.Overview,
-            rating = it.CommunityRating,
-            tmdbId = it.GetProviderId("Tmdb"),
-            tvdbId = it.GetProviderId("Tvdb"),
-            imdbId = it.GetProviderId("Imdb"),
-            imageUrl = client.GetPrimaryImageUrl(baseUrl, it.Id, token, 400),
-            embyWebUrl = $"{baseUrl}/web/index.html#!/item?id={it.Id}&serverId={(!string.IsNullOrWhiteSpace(it.ServerId) ? it.ServerId : srvId)}",
-            streamUrl = client.GetDirectStreamUrl(baseUrl, it.Id, token)
+            var videoStream = it.MediaSources?.FirstOrDefault()?.MediaStreams?
+                .FirstOrDefault(s => string.Equals(s.Type, "Video", StringComparison.OrdinalIgnoreCase));
+            var width = videoStream?.Width;
+            var height = videoStream?.Height;
+            var videoRange = videoStream?.VideoRange;
+            var is4K = (width is >= 3800) || (height is >= 2100);
+            var isHdr = !string.IsNullOrWhiteSpace(videoRange) &&
+                        !string.Equals(videoRange, "SDR", StringComparison.OrdinalIgnoreCase);
+
+            return new
+            {
+                id = it.Id,
+                name = it.Name,
+                seriesName = it.SeriesName,
+                type = it.Type,
+                year = it.ProductionYear,
+                overview = it.Overview,
+                rating = it.CommunityRating,
+                criticRating = it.CriticRating,
+                officialRating = it.OfficialRating,
+                width,
+                height,
+                videoRange,
+                is4K,
+                isHdr,
+                tmdbId = it.GetProviderId("Tmdb"),
+                tvdbId = it.GetProviderId("Tvdb"),
+                imdbId = it.GetProviderId("Imdb"),
+                imageUrl = client.GetPrimaryImageUrl(baseUrl, it.Id, token, 400),
+                embyWebUrl = $"{baseUrl}/web/index.html#!/item?id={it.Id}&serverId={(!string.IsNullOrWhiteSpace(it.ServerId) ? it.ServerId : srvId)}",
+                streamUrl = client.GetDirectStreamUrl(baseUrl, it.Id, token)
+            };
         });
 
         return Ok(new { items = mapped });
@@ -392,6 +411,35 @@ public class EmbyPluginController : ControllerBase
         using var client = CreateClient();
         var match = await client.CheckAvailabilityByExternalIdAsync(mediaType, tmdbId, tvdbId, imdbId, cancellationToken).ConfigureAwait(false);
         return Ok(match);
+    }
+
+    [HttpPost("check-availability/batch")]
+    public async Task<ActionResult> CheckAvailabilityBatch(
+        [FromBody] Jellyfin.Plugin.Emby.Models.BatchAvailabilityRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var items = request?.Items ?? new List<Jellyfin.Plugin.Emby.Models.BatchAvailabilityItem>();
+        var results = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        using var client = _coordinator == null ? CreateClient() : null;
+
+        foreach (var entry in items.Take(100))
+        {
+            var key = !string.IsNullOrWhiteSpace(entry.Key)
+                ? entry.Key
+                : $"{entry.MediaType}:{entry.TmdbId ?? entry.TvdbId ?? entry.ImdbId ?? string.Empty}";
+            if (_coordinator != null)
+            {
+                results[key] = await _coordinator.CheckAvailabilityAcrossServersAsync(
+                    entry.MediaType, entry.TmdbId, entry.TvdbId, entry.ImdbId, cancellationToken).ConfigureAwait(false);
+            }
+            else if (client != null)
+            {
+                results[key] = await client.CheckAvailabilityByExternalIdAsync(
+                    entry.MediaType, entry.TmdbId, entry.TvdbId, entry.ImdbId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return Ok(new { results });
     }
 
     /// <summary>
