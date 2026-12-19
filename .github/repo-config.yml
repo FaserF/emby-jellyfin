@@ -1,5 +1,4 @@
-# Hermes Fleet Configuration
-type: generic
+type: jellyfin-plugin
 profile: full
 openhands:
   enabled: true
@@ -20,3 +19,23 @@ permissions:
   - pause
 custom_ci: true
 custom_release: true
+deprecated: false
+pages:
+  enabled: true
+sponsors:
+  enabled: true
+  github: FaserF
+  paypal: FaserF
+readme:
+  managed: true
+  owner: FaserF
+  repo_name: emby-jellyfin
+  title: emby-jellyfin
+  tagline: Jellyfin plugin for Emby Server federation, metadata mirroring, stream
+    bridging, and Seerr duplicate request guards
+  docs_url: https://faserf.github.io/emby-jellyfin/
+  banner:
+    mode: capsule
+  quick_links: true
+  show_support: true
+  show_agent_commands: true
