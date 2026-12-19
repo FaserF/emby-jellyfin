@@ -197,7 +197,15 @@ public class SyncEmbyLibraryTask : IScheduledTask
             : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
         {
-            logger.LogWarning("Emby library sync skipped: server URL or credentials are not configured.");
+            if (profile == null && config.GetEffectiveServerProfiles().Count > 0)
+            {
+                logger.LogDebug("Legacy single-server Emby sync skipped because multi-server profiles are configured.");
+            }
+            else
+            {
+                logger.LogWarning("Emby library sync skipped: server URL or credentials are not configured.");
+            }
+
             return 0;
         }
 
