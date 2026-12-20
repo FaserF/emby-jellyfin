@@ -265,6 +265,9 @@ public partial class PluginConfiguration : BasePluginConfiguration
 
         return "http://127.0.0.1:8096";
     }
+    public int InitialSyncDelaySeconds { get; set; } = 45;
+
+    public bool DeployLibraryArtworkOnStartup { get; set; } = true;
 }
 
 public class EmbyUserAccountEntry
