@@ -358,47 +358,6 @@ Permanently prevent unrequested or unwanted items from being synchronized:
 
 ---
 
-## 📦 Installation & Deployment
-
-### Option A: Via Jellyfin Plugin Repository (Recommended)
-
-1. In the Jellyfin Dashboard, navigate to **Plugins** $\rightarrow$ **Repositories**.
-2. Click **+** and add:
-   - **Repository Name**: `Emby Federation Plugin`
-   - **Repository URL**: `https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/manifest.json`
-3. Go to the **Catalog** tab, select **Emby Federation & Bridge**, and click **Install**.
-4. Restart your Jellyfin server.
-
-### Option B: Zero-Secret Docker Environment Variables
-
-Configure the plugin completely headless without entering credentials into the Web UI:
-
-```yaml
-services:
-  jellyfin:
-    image: jellyfin/jellyfin:latest
-    environment:
-      - EMBY_PEER_URL=https://emby.example.com
-      - EMBY_PEER_USERNAME=myuser
-      - EMBY_PEER_PASSWORD=mypassword
-      - JELLYSEERR_API_KEY=your_seerr_api_key
-    volumes:
-      - /path/to/media/emby:/data/emby
-```
-
-### Option C: Manual Compilation (.NET 10 SDK)
-
-```bash
-# Build the plugin DLL
-dotnet build -c Release Jellyfin.Plugin.Emby/Jellyfin.Plugin.Emby.csproj
-
-# Copy binaries into Jellyfin plugins directory
-cp Jellyfin.Plugin.Emby/bin/Release/net10.0/Jellyfin.Plugin.Emby.dll /path/to/jellyfin/plugins/Emby/
-cp Jellyfin.Plugin.Emby/bin/Release/net10.0/Jellyfin.Plugin.Emby.pdb /path/to/jellyfin/plugins/Emby/
-```
-
----
-
 ## 🔍 Troubleshooting & Diagnostics
 
 - **Items Not Showing in Jellyfin:** Ensure `/data/emby/movies` and `/data/emby/tv` are either mounted into existing libraries or configured as dedicated libraries. Trigger a manual library scan via Jellyfin Dashboard.
@@ -427,7 +386,7 @@ cp Jellyfin.Plugin.Emby/bin/Release/net10.0/Jellyfin.Plugin.Emby.pdb /path/to/je
 
 </div>
 
-More sponsorship options: [https://fabiseitz.de/sponsor.html](https://fabiseitz.de/sponsor.html)
+More sponsorship options: [https://github.com/sponsors/FaserF](https://github.com/sponsors/FaserF)
 <!-- readme:support-end -->
 
 <!-- readme:footer-start -->
