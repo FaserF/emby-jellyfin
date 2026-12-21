@@ -105,6 +105,7 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string RadarrUrl { get; set; }
     public string RadarrApiKey { get; set; }
     public string ExcludedTmdbIds { get; set; }
+    public string ExcludedSeriesTitles { get; set; } = string.Empty;
     public List<SeerrQualityProfile> QualityProfiles { get; set; } = new()
     {
         new SeerrQualityProfile { Name = "Anime (DE/EN + Full Series)", Category = "Anime", CutoffQuality = "1080p", PreferredLanguages = "de,en,ja" },
