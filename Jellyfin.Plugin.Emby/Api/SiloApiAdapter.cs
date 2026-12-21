@@ -513,11 +513,24 @@ internal sealed class SiloApiAdapter
         return results;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex JunkReleaseTitleRegex = new(
+        @"^(?:www[\s.]+[a-z0-9-]+[\s.]+(?:org|com|net|to|tv|cc|me|io|xyz)\s*[-–—]|https?://|\[(?:www\.|torrent|uindex|1337x|rarbg|yts))",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1));
+
+    internal static bool IsJunkReleaseTitle(string? title) =>
+        !string.IsNullOrWhiteSpace(title) && JunkReleaseTitleRegex.IsMatch(title.TrimStart());
+
     private static bool IsExcludedByLanguageOrGenre(
         SiloCatalogItemDto item,
         HashSet<string> excludedOrigLangs,
         HashSet<string> excludedGenres)
     {
+        if (IsJunkReleaseTitle(item.Title))
+        {
+            return true;
+        }
+
         if (excludedOrigLangs.Count > 0)
         {
             var origNorm = EmbyServerProfile.NormalizeLanguageCode(item.OriginalLanguage);

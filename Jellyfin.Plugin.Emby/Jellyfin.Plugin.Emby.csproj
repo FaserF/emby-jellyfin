@@ -15,6 +15,10 @@
     <JellyfinBinDir Condition="'$(JellyfinBinDir)' == ''">/jellyfin-bin</JellyfinBinDir>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Jellyfin.Plugin.Emby.Tests" />
+  </ItemGroup>
+
   <ItemGroup Condition="Exists('$(JellyfinBinDir)/MediaBrowser.Controller.dll')">
     <Reference Include="MediaBrowser.Common">
       <HintPath>$(JellyfinBinDir)/MediaBrowser.Common.dll</HintPath>
