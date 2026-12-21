@@ -135,7 +135,7 @@ jobs:
         env:
           FROM_TAG: ${{ needs.determine-version.outputs.from_tag }}
         run: |
-          mkdir -p /tmp/fleet-scripts && curl -fsSL https://raw.githubusercontent.com/FaserF/repo-template/main/scripts/generate_changelog.py -o /tmp/fleet-scripts/generate_changelog.py && curl -fsSL https://raw.githubusercontent.com/FaserF/repo-template/main/scripts/changelog_lib.py -o /tmp/fleet-scripts/changelog_lib.py && PYTHONPATH=/tmp/fleet-scripts python3 /tmp/fleet-scripts/generate_changelog.py --from-tag "${FROM_TAG}" --repo "${{ github.repository }}" > CHANGELOG_RELEASE.md
+          mkdir -p /tmp/fleet-scripts && curl -fsSL https://raw.githubusercontent.com/FaserF/repo-template/main/scripts/generate_changelog.py -o /tmp/fleet-scripts/generate_changelog.py && curl -fsSL https://raw.githubusercontent.com/FaserF/repo-template/main/scripts/changelog_lib.py -o /tmp/fleet-scripts/changelog_lib.py && curl -fsSL https://raw.githubusercontent.com/FaserF/repo-template/main/scripts/changelog_format.py -o /tmp/fleet-scripts/changelog_format.py && PYTHONPATH=/tmp/fleet-scripts python3 /tmp/fleet-scripts/generate_changelog.py --from-tag "${FROM_TAG}" --repo "${{ github.repository }}" > CHANGELOG_RELEASE.md
           head -n 25 CHANGELOG_RELEASE.md > CHANGELOG_SUMMARY.txt
 
       - name: Build Plugin (Release)
