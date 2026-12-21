@@ -31,6 +31,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
     public int Order => -100;
 
     private static readonly ConcurrentDictionary<string, (IReadOnlyList<MediaSourceInfo> Sources, DateTime CachedAt)> _sourceCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Task<IReadOnlyList<MediaSourceInfo>>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(20);
 
     public EmbyMediaSourceProvider(
@@ -68,16 +69,47 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
         try
         {
             var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+            var lookupTask = _inFlight.GetOrAdd(cacheKey, _ => FetchMediaSourcesCoreAsync(item, embyId, profile, config, cacheKey));
+            var completed = await Task.WhenAny(lookupTask, Task.Delay(Timeout.Infinite, timeoutCts.Token)).ConfigureAwait(false);
+            if (completed != lookupTask)
+            {
+                _logger.LogDebug("EmbyMediaSourceProvider timed out (3s) for {ItemId}", embyId);
+                return Enumerable.Empty<MediaSourceInfo>();
+            }
+
+            var resolved = await lookupTask.ConfigureAwait(false);
+            return resolved.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}")).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogDebug(ex, "EmbyMediaSourceProvider failed for {ItemId}", embyId);
+            return Enumerable.Empty<MediaSourceInfo>();
+        }
+    }
+
+    private async Task<IReadOnlyList<MediaSourceInfo>> FetchMediaSourcesCoreAsync(
+        BaseItem item,
+        string embyId,
+        EmbyServerProfile? profile,
+        PluginConfiguration config,
+        string cacheKey)
+    {
+        try
+        {
             using var client = new EmbyApiClient(
                 _httpClientFactory.CreateClient("Emby"),
                 _loggerFactory.CreateLogger<EmbyApiClient>());
+            using var fetchCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var cancellationToken = fetchCts.Token;
 
             var (baseUrl, token, _, _) = profile != null
                 ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
                 : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token))
             {
-                return Enumerable.Empty<MediaSourceInfo>();
+                return Array.Empty<MediaSourceInfo>();
             }
 
             var embyItem = profile != null
@@ -328,12 +360,16 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             }
 
             _sourceCache[cacheKey] = (resultSources, DateTime.UtcNow);
-            return resultSources.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}")).ToList();
+            return resultSources;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "EmbyMediaSourceProvider failed for {EmbyId}", embyId);
-            return Enumerable.Empty<MediaSourceInfo>();
+            return Array.Empty<MediaSourceInfo>();
+        }
+        finally
+        {
+            _inFlight.TryRemove(cacheKey, out _);
         }
     }
 
