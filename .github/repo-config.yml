@@ -19,6 +19,9 @@ permissions:
   - pause
 custom_ci: true
 custom_release: true
+keep_local_workflows:
+  - ci.yml
+  - release.yml
 deprecated: false
 pages:
   enabled: true
