@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/Jellyfin.Plugin.Emby/thumb.png",
     "versions": [
       {
+        "version": "1.1.2.0",
+        "changelog": "- silo: Filter raw torrent-site release titles (e.g. www UIndex org)\n- emby: Bound MediaSource remote timeout to 3s and coalesce in-flight lookups\n- Sync local updates and template configs\n- renovate: Adopt shared Jellyfin 12 ABI preset\n- v5: Sync workflows, pages config, security links, and jellyfin-ui v5 assets",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.2.0/emby.zip",
+        "checksum": "ded1a825ad509bb098e2856a01282ab0",
+        "timestamp": "2026-12-21T11:58:40Z"
+      },
+      {
+        "version": "1.1.2.0",
+        "changelog": "- silo: Filter raw torrent-site release titles (e.g. www UIndex org)\n- emby: Bound MediaSource remote timeout to 3s and coalesce in-flight lookups\n- Sync local updates and template configs\n- renovate: Adopt shared Jellyfin 12 ABI preset\n- v5: Sync workflows, pages config, security links, and jellyfin-ui v5 assets",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.2.0/emby.zip",
+        "checksum": "ded1a825ad509bb098e2856a01282ab0",
+        "timestamp": "2026-12-21T11:58:40Z"
+      },
+      {
         "version": "1.1.0.0",
         "changelog": "- federation: Rename to Media Federation, sanitize NFO HTML, stealth pagination, ongoing year filter, Seerr sync & quality/lang priority\n- silo: Add Silo (/api/v2) media server support and library filtering (#32)\n- sync: Add optional per-profile MinReleaseYear and IncludeUnknownYear filter\n- nfo: Detect repeating boilerplate overviews automatically across sync batches\n- dedup: Add priority cross-source deduplicator, partial-series merge, and Seerr library auto-sync\n- federation: Add universal Emby/Jellyfin support, dedicated libraries, and remote-library parity\n- parity: Add StreamHub parity (media segments, arr bridge, migration, storage resolver, specials)\n- federation: Add multi-server profiles and resumable full-download transfer queue\n- virtual: Add virtual mode, channel/filter support, stream persistence, and STRM pruning\n- ui,security: Add Quick-Setup Wizard, interactive user mapping, diagnostics, and controller auth\n- streaming: Enrich media source names with video resolution and bitrate for Jellyfin version dropdown\n- stream: Handle offline remote servers (503) and 401 token refresh in StreamEmbyItem",
         "targetAbi": "10.10.0.0",
