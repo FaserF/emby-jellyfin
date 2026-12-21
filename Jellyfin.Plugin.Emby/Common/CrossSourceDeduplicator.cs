@@ -36,14 +36,14 @@ public static class CrossSourceDeduplicator
         ILogger? logger = null)
     {
         var tiers = BuildTiers(config, orderedProfiles, localMovieRoots, localTvRoots);
-        if (tiers.Count < 2)
+        if (tiers.Count == 0)
         {
             return new DedupSummary(0, 0, 0, 0);
         }
 
         var qualityLanguageFirst = !string.Equals(config.DedupPriorityMode, "ServerPriorityFirst", StringComparison.OrdinalIgnoreCase);
         var (removedMovies, removedMovieDirs) = DeduplicateMovies(tiers, qualityLanguageFirst, logger);
-        var (removedEps, mergedEps, removedTvDirs) = DeduplicateAndMergeSeries(tiers, logger);
+        var (removedEps, mergedEps, removedTvDirs) = DeduplicateAndMergeSeries(tiers, qualityLanguageFirst, logger);
         var summary = new DedupSummary(removedMovies, removedEps, mergedEps, removedMovieDirs + removedTvDirs);
 
         if (summary.RemovedMovies > 0 || summary.RemovedEpisodes > 0 || summary.MergedEpisodes > 0)
@@ -223,7 +223,8 @@ public static class CrossSourceDeduplicator
             var xml = File.ReadAllText(nfoPath);
             var hasDe = Regex.IsMatch(xml, @"<language>\s*(?:deu|ger|de)\s*</language>", RegexOptions.IgnoreCase);
             var hasEn = Regex.IsMatch(xml, @"<language>\s*(?:eng|en)\s*</language>", RegexOptions.IgnoreCase);
-            var langScore = (hasDe && hasEn) ? 400 : hasDe ? 300 : hasEn ? 200 : 100;
+            var hasAnyLang = Regex.IsMatch(xml, @"<language>\s*[^<\s]+\s*</language>", RegexOptions.IgnoreCase);
+            var langScore = (hasDe && hasEn) ? 400 : hasDe ? 300 : hasEn ? 200 : hasAnyLang ? 100 : 0;
 
             var resScore = 0;
             var heightMatch = Regex.Match(xml, @"<height>\s*(\d+)\s*</height>", RegexOptions.IgnoreCase);
@@ -240,12 +241,15 @@ public static class CrossSourceDeduplicator
         }
     }
 
-    private static (int RemovedEpisodes, int MergedEpisodes, int RemovedDirs) DeduplicateAndMergeSeries(List<SourceTier> tiers, ILogger? logger)
+    private static (int RemovedEpisodes, int MergedEpisodes, int RemovedDirs) DeduplicateAndMergeSeries(
+        List<SourceTier> tiers,
+        bool qualityLanguageFirst,
+        ILogger? logger)
     {
-        var seriesRegistry = new Dictionary<string, SeriesMaster>(StringComparer.OrdinalIgnoreCase);
         var removedEps = 0;
         var mergedEps = 0;
         var removedDirs = 0;
+        var candidates = new List<SeriesCandidate>();
 
         foreach (var tier in tiers)
         {
@@ -274,93 +278,146 @@ public static class CrossSourceDeduplicator
                     continue;
                 }
 
-                SeriesMaster? master = null;
-                foreach (var k in keys)
+                // Always remove redundant .strm files in the same folder when a real video OR multiple .strm files exist for the same SxxExx.
+                if (!tier.IsReadOnly)
                 {
-                    if (seriesRegistry.TryGetValue(k, out master))
-                    {
-                        break;
-                    }
+                    removedEps += DeduplicateEpisodesWithinFolder(episodes, logger);
                 }
 
-                if (master == null)
-                {
-                    // Always remove redundant .strm files in the same folder when a real video OR multiple .strm files exist for the same SxxExx
-                    foreach (var (epKey, files) in episodes)
-                    {
-                        var strmList = files.Where(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase)).ToList();
-                        var hasReal = files.Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
-                        if (hasReal)
-                        {
-                            foreach (var strmFile in strmList)
-                            {
-                                DeleteStrmAndNfo(strmFile, logger);
-                                removedEps++;
-                            }
-                            continue;
-                        }
-
-                        if (strmList.Count > 1)
-                        {
-                            var ranked = strmList
-                                .OrderByDescending(f => !f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase) && !f.Contains("[AnimeKai-EN-Dub]", StringComparison.OrdinalIgnoreCase))
-                                .ThenByDescending(ScoreDirectoryNfo)
-                                .ThenByDescending(f => f.Contains("[EmbyEpisode-", StringComparison.OrdinalIgnoreCase))
-                                .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
-                                .ToList();
-
-                            foreach (var dupStrm in ranked.Skip(1))
-                            {
-                                DeleteStrmAndNfo(dupStrm, logger);
-                                removedEps++;
-                            }
-                        }
-                    }
-
-                    master = new SeriesMaster(dir, tier, episodes.Keys.ToHashSet());
-                    foreach (var k in keys)
-                    {
-                        seriesRegistry[k] = master;
-                    }
-                    continue;
-                }
-
-                // Master already exists in a higher-priority tier -> deduplicate & merge missing episodes
-                var dirHasRealVideos = Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+                var hasRealVideos = tier.IsReadOnly || Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
                     .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
-                if (tier.IsReadOnly && dirHasRealVideos)
+                var qualityScore = ScoreSeriesQuality(dir, episodes);
+                var hasS01E01 = episodes.ContainsKey((1, 1));
+                var hasRichNfo = HasRichTvShowNfo(dir);
+
+                candidates.Add(new SeriesCandidate(
+                    dir,
+                    tier,
+                    keys,
+                    episodes,
+                    hasRealVideos,
+                    qualityScore,
+                    hasS01E01,
+                    hasRichNfo));
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return (removedEps, mergedEps, removedDirs);
+        }
+
+        // Group same-tier and cross-tier series folders transitively by any shared identity key (tvdb/tmdb/imdb/title).
+        var parent = Enumerable.Range(0, candidates.Count).ToArray();
+        int Find(int x)
+        {
+            while (parent[x] != x)
+            {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            return x;
+        }
+        void Union(int a, int b)
+        {
+            var ra = Find(a);
+            var rb = Find(b);
+            if (ra != rb)
+            {
+                parent[rb] = ra;
+            }
+        }
+
+        var keyOwner = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            foreach (var k in candidates[i].Keys)
+            {
+                if (keyOwner.TryGetValue(k, out var existingIdx))
                 {
-                    foreach (var epKey in episodes.Keys)
+                    Union(existingIdx, i);
+                }
+                else
+                {
+                    keyOwner[k] = i;
+                }
+            }
+        }
+
+        var groups = new Dictionary<int, List<SeriesCandidate>>();
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var root = Find(i);
+            if (!groups.TryGetValue(root, out var list))
+            {
+                list = new List<SeriesCandidate>();
+                groups[root] = list;
+            }
+            list.Add(candidates[i]);
+        }
+
+        foreach (var group in groups.Values)
+        {
+            if (group.Count < 2)
+            {
+                continue;
+            }
+
+            var ranked = RankSeriesCandidates(group, qualityLanguageFirst);
+            var master = ranked[0];
+            var masterEpisodes = master.Episodes.Keys.ToHashSet();
+
+            foreach (var loser in ranked.Skip(1))
+            {
+                if (loser.Tier.IsReadOnly && loser.HasRealVideos)
+                {
+                    foreach (var epKey in loser.Episodes.Keys)
                     {
-                        master.Episodes.Add(epKey);
+                        masterEpisodes.Add(epKey);
                     }
                     continue;
                 }
 
-                foreach (var (epKey, epFiles) in episodes)
+                // Preserve tvshow.nfo if master is writable and lacks one.
+                if (!master.Tier.IsReadOnly)
+                {
+                    var masterNfo = Path.Combine(master.Dir, "tvshow.nfo");
+                    var loserNfo = Path.Combine(loser.Dir, "tvshow.nfo");
+                    if (!File.Exists(masterNfo) && File.Exists(loserNfo))
+                    {
+                        try
+                        {
+                            File.Copy(loserNfo, masterNfo, overwrite: false);
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.LogDebug(ex, "Could not copy tvshow.nfo from {Src} to {Dest}", loserNfo, masterNfo);
+                        }
+                    }
+                }
+
+                foreach (var (epKey, epFiles) in loser.Episodes)
                 {
                     var strmFiles = epFiles.Where(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase)).ToList();
                     if (strmFiles.Count == 0)
                     {
-                        master.Episodes.Add(epKey);
+                        masterEpisodes.Add(epKey);
                         continue;
                     }
 
-                    if (master.Episodes.Contains(epKey))
+                    if (masterEpisodes.Contains(epKey))
                     {
-                        // Duplicate episode in lower-priority tier -> delete
                         foreach (var f in strmFiles)
                         {
                             DeleteStrmAndNfo(f, logger);
                             removedEps++;
                         }
                     }
-                    else if (!master.OwnerTier.IsReadOnly)
+                    else if (!master.Tier.IsReadOnly)
                     {
                         try
                         {
-                            // Partial series: merge missing episode into the highest-priority remote master folder
-                            var targetSeasonDir = LocalLibraryMatcher.ResolveSeasonDirectory(master.SeriesDir, epKey.Season);
+                            var targetSeasonDir = LocalLibraryMatcher.ResolveSeasonDirectory(master.Dir, epKey.Season);
                             Directory.CreateDirectory(targetSeasonDir);
                             foreach (var srcStrm in strmFiles)
                             {
@@ -382,24 +439,144 @@ public static class CrossSourceDeduplicator
                                     removedEps++;
                                 }
                             }
-                            master.Episodes.Add(epKey);
+                            masterEpisodes.Add(epKey);
                         }
                         catch (Exception ex)
                         {
-                            logger?.LogDebug(ex, "Could not merge missing episode into {SeriesDir}", master.SeriesDir);
+                            logger?.LogDebug(ex, "Could not merge missing episode into {SeriesDir}", master.Dir);
                         }
                     }
                 }
 
-                if (DeleteIfEmptySeriesDir(dir))
+                if (!loser.Tier.IsReadOnly && DeleteIfEmptySeriesDir(loser.Dir))
                 {
                     removedDirs++;
-                    logger?.LogInformation("Dedup: removed empty lower-priority series '{Dir}' in {Tier}", dirName, tier.Name);
+                    logger?.LogInformation(
+                        "Dedup: consolidated series '{LoserDir}' ({LoserTier}, eps={LoserEps}) into '{MasterDir}' ({MasterTier}, eps={MasterEps})",
+                        Path.GetFileName(loser.Dir), loser.Tier.Name, loser.Episodes.Count,
+                        Path.GetFileName(master.Dir), master.Tier.Name, master.Episodes.Count);
                 }
             }
         }
 
         return (removedEps, mergedEps, removedDirs);
+    }
+
+    private static int DeduplicateEpisodesWithinFolder(
+        Dictionary<(int Season, int Episode), List<string>> episodes,
+        ILogger? logger)
+    {
+        var removed = 0;
+        foreach (var epKey in episodes.Keys.ToList())
+        {
+            var files = episodes[epKey];
+            var strmList = files.Where(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase)).ToList();
+            var hasReal = files.Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
+            if (hasReal)
+            {
+                foreach (var strmFile in strmList)
+                {
+                    DeleteStrmAndNfo(strmFile, logger);
+                    removed++;
+                }
+                episodes[epKey] = files.Where(f => VideoExtensions.Contains(Path.GetExtension(f))).ToList();
+                continue;
+            }
+
+            if (strmList.Count > 1)
+            {
+                var ranked = strmList
+                    .OrderByDescending(f => !f.Contains("[AnimeKai-Fill]", StringComparison.OrdinalIgnoreCase) && !f.Contains("[AnimeKai-EN-Dub]", StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(ScoreDirectoryNfo)
+                    .ThenByDescending(f => f.Contains("[EmbyEpisode-", StringComparison.OrdinalIgnoreCase))
+                    .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var dupStrm in ranked.Skip(1))
+                {
+                    DeleteStrmAndNfo(dupStrm, logger);
+                    removed++;
+                }
+                episodes[epKey] = new List<string> { ranked[0] };
+            }
+        }
+        return removed;
+    }
+
+    private static List<SeriesCandidate> RankSeriesCandidates(List<SeriesCandidate> group, bool qualityLanguageFirst)
+    {
+        if (qualityLanguageFirst)
+        {
+            return group
+                .OrderByDescending(c => c.Tier.IsReadOnly && c.HasRealVideos)
+                .ThenByDescending(c => c.QualityScore)
+                .ThenBy(c => c.Tier.Priority)
+                .ThenByDescending(c => c.Episodes.Count)
+                .ThenByDescending(c => c.HasS01E01)
+                .ThenByDescending(c => c.HasRichNfo)
+                .ThenBy(c => c.Dir, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        return group
+            .OrderByDescending(c => c.Tier.IsReadOnly && c.HasRealVideos)
+            .ThenBy(c => c.Tier.Priority)
+            .ThenByDescending(c => c.Episodes.Count)
+            .ThenByDescending(c => c.QualityScore)
+            .ThenByDescending(c => c.HasS01E01)
+            .ThenByDescending(c => c.HasRichNfo)
+            .ThenBy(c => c.Dir, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static int ScoreSeriesQuality(string dir, Dictionary<(int Season, int Episode), List<string>> episodes)
+    {
+        var best = ScoreDirectoryNfo(dir);
+        if (best > 0)
+        {
+            return best;
+        }
+
+        var checkedCount = 0;
+        foreach (var files in episodes.Values)
+        {
+            foreach (var f in files)
+            {
+                var s = ScoreDirectoryNfo(f);
+                if (s > best)
+                {
+                    best = s;
+                }
+                checkedCount++;
+                if (checkedCount >= 5)
+                {
+                    return best;
+                }
+            }
+        }
+
+        return best;
+    }
+
+    private static bool HasRichTvShowNfo(string dir)
+    {
+        try
+        {
+            var nfo = Path.Combine(dir, "tvshow.nfo");
+            if (!File.Exists(nfo))
+            {
+                return false;
+            }
+            var xml = File.ReadAllText(nfo);
+            return xml.Contains("<plot>", StringComparison.OrdinalIgnoreCase) ||
+                   xml.Contains("<thumb", StringComparison.OrdinalIgnoreCase) ||
+                   xml.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase) ||
+                   xml.Contains("<tvdbid>", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static Dictionary<(int Season, int Episode), List<string>> IndexEpisodes(string seriesDir, bool includeRealVideos)
@@ -568,5 +745,13 @@ public static class CrossSourceDeduplicator
         }
     }
 
-    private sealed record SeriesMaster(string SeriesDir, SourceTier OwnerTier, HashSet<(int Season, int Episode)> Episodes);
+    private sealed record SeriesCandidate(
+        string Dir,
+        SourceTier Tier,
+        List<string> Keys,
+        Dictionary<(int Season, int Episode), List<string>> Episodes,
+        bool HasRealVideos,
+        int QualityScore,
+        bool HasS01E01,
+        bool HasRichNfo);
 }

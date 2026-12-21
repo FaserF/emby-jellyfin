@@ -349,6 +349,7 @@ internal sealed class SiloApiAdapter
         var allowedLangs = profile.GetAllowedAudioLanguagesSet();
         var excludedOrigLangs = profile.GetExcludedOriginalLanguagesSet();
         var excludedGenres = profile.GetExcludedGenresSet();
+        var filterLocalEpisodeSeries = Plugin.Instance?.Configuration?.FilterSiloLocalEpisodeSeries ?? true;
         var rawCatalogItems = new List<SiloCatalogItemDto>();
 
         foreach (var lib in libraries)
@@ -393,6 +394,16 @@ internal sealed class SiloApiAdapter
                 {
                     if (!string.IsNullOrWhiteSpace(searchTerm) &&
                         !item.Title.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (IsJunkReleaseTitle(item.Title))
+                    {
+                        continue;
+                    }
+
+                    if (filterLocalEpisodeSeries && IsSiloLocalEpisodeSeries(item))
                     {
                         continue;
                     }
@@ -520,6 +531,22 @@ internal sealed class SiloApiAdapter
 
     internal static bool IsJunkReleaseTitle(string? title) =>
         !string.IsNullOrWhiteSpace(title) && JunkReleaseTitleRegex.IsMatch(title.TrimStart());
+
+    internal static bool IsSiloLocalEpisodeSeries(SiloCatalogItemDto item)
+    {
+        if (!string.Equals(item.Type, "series", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(item.ContentId) ||
+            !item.ContentId.StartsWith("local-", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return string.IsNullOrWhiteSpace(item.TvdbId) && string.IsNullOrWhiteSpace(item.ImdbId);
+    }
 
     private static bool IsExcludedByLanguageOrGenre(
         SiloCatalogItemDto item,

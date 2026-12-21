@@ -80,6 +80,7 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public bool EnableLibraryFederation { get; set; }
     public bool EnableSmartCrossSourceDedup { get; set; }
     public string DedupPriorityMode { get; set; } = "QualityLanguageFirst";
+    public bool FilterSiloLocalEpisodeSeries { get; set; } = true;
     public string StreamHubRootPath { get; set; }
     public bool EnableMoviesFederation { get; set; }
     public bool EnableSeriesFederation { get; set; }

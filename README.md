@@ -36,7 +36,7 @@ Jellyfin plugin for Emby Server federation, metadata mirroring, stream bridging,
 <!-- readme:custom-start -->
 <div align="center">
 
-# 🎬 Jellyfin Emby Federation & Bridge Plugin (`Jellyfin.Plugin.Emby`)
+## 🎬 Jellyfin Emby Federation & Bridge Plugin (`Jellyfin.Plugin.Emby`)
 
 **Emby, Jellyfin & Silo Server Federation, Metadata Sync, and Stream Bridge for Jellyfin 10.10+ & 12.x**
 
