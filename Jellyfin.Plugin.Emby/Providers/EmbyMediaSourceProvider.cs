@@ -212,8 +212,25 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                         else if (string.Equals(es.Type, "Audio", StringComparison.OrdinalIgnoreCase))
                         {
                             var streamIdx = AllocateUniqueIndex(es.Index);
-                            if (defaultAudioIdx == null || es.IsDefault)
+                            var langNorm = (es.Language ?? string.Empty).Trim().ToLowerInvariant();
+                            var isPreferredLang = langNorm is "deu" or "ger" or "de" or "eng" or "en";
+                            var currentDefault = streams.FirstOrDefault(s => s.Type == MediaStreamType.Audio && s.Index == defaultAudioIdx);
+                            var currentLang = (currentDefault?.Language ?? string.Empty).Trim().ToLowerInvariant();
+                            var currentIsDe = currentLang is "deu" or "ger" or "de";
+                            var thisIsDe = langNorm is "deu" or "ger" or "de";
+                            var thisIsEn = langNorm is "eng" or "en";
+                            var currentIsEn = currentLang is "eng" or "en";
+
+                            var shouldPromote = defaultAudioIdx == null
+                                || (thisIsDe && !currentIsDe)
+                                || (thisIsEn && !currentIsDe && !currentIsEn)
+                                || (es.IsDefault && !currentIsDe && !currentIsEn && !isPreferredLang);
+                            if (shouldPromote)
                             {
+                                if (currentDefault != null)
+                                {
+                                    currentDefault.IsDefault = false;
+                                }
                                 defaultAudioIdx = streamIdx;
                             }
 
@@ -243,7 +260,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                                 BitRate = es.BitRate ?? 192000,
                                 Language = es.Language ?? "und",
                                 Title = audioTitle ?? "Audio",
-                                IsDefault = es.IsDefault
+                                IsDefault = defaultAudioIdx == streamIdx
                             });
                         }
                         else if (string.Equals(es.Type, "Subtitle", StringComparison.OrdinalIgnoreCase))

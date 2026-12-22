@@ -1,5 +1,3 @@
-using System.Net;
-using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Emby.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -11,14 +9,8 @@ namespace Jellyfin.Plugin.Emby.Common;
 /// 2. Remote server profiles ordered by Priority (e.g. Primary Emby = 10, Blessed Media = 20)
 /// 3. StreamHub (.strm) libraries (lowest priority, cleaned up when covered by higher-priority sources)
 /// </summary>
-public static class CrossSourceDeduplicator
+public static partial class CrossSourceDeduplicator
 {
-    private static readonly Regex TmdbTagRegex = new(@"\[tmdbid-(\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex TvdbTagRegex = new(@"\[tvdbid-(\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex ImdbTagRegex = new(@"\[imdbid-(tt\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex SeasonEpRegex = new(@"S(\d{1,3})E(\d{1,4})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex BracketTagRegex = new(@"\s*\[[^\]]+\]", RegexOptions.Compiled);
-    private static readonly Regex YearSuffixRegex = new(@"\s*\((\d{4})\)\s*$", RegexOptions.Compiled);
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".webm", ".wmv"
@@ -46,7 +38,7 @@ public static class CrossSourceDeduplicator
         var (removedEps, mergedEps, removedTvDirs) = DeduplicateAndMergeSeries(tiers, qualityLanguageFirst, logger);
         var summary = new DedupSummary(removedMovies, removedEps, mergedEps, removedMovieDirs + removedTvDirs);
 
-        if (summary.RemovedMovies > 0 || summary.RemovedEpisodes > 0 || summary.MergedEpisodes > 0)
+        if (summary.RemovedMovies > 0 || summary.RemovedEpisodes > 0 || summary.MergedEpisodes > 0 || summary.RemovedEmptyDirs > 0)
         {
             logger?.LogInformation(
                 "CrossSourceDeduplicator: removed {Movies} duplicate movies, {Eps} duplicate episodes, merged {Merged} partial-series episodes, cleaned {Dirs} empty dirs.",
@@ -65,18 +57,27 @@ public static class CrossSourceDeduplicator
         var tiers = new List<SourceTier>();
         var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
         var streamHubRoot = !string.IsNullOrWhiteSpace(config.StreamHubRootPath) ? config.StreamHubRootPath.Trim() : "/data/animekai";
+        var seenLocal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Tier 0: Local real video files (never deleted) — filter movie & tv roots independently
+        // Tier 0: Local real video files (never deleted). Include /data/merged/{movies,tv} if present so symlinked roots never miss local MKVs.
         var idx = 0;
         foreach (var mDir in localMovieRoots.Where(p => !string.IsNullOrWhiteSpace(p) && !IsStreamHubPath(p, streamHubRoot)))
         {
-            tiers.Add(new SourceTier($"Local-Movies-{idx++}", 0, mDir, string.Empty, IsReadOnly: true));
+            var norm = mDir.Trim().TrimEnd('/', '\\');
+            if (seenLocal.Add($"m:{norm}"))
+            {
+                tiers.Add(new SourceTier($"Local-Movies-{idx++}", 0, mDir, string.Empty, IsReadOnly: true));
+            }
         }
 
         idx = 0;
         foreach (var tDir in localTvRoots.Where(p => !string.IsNullOrWhiteSpace(p) && !IsStreamHubPath(p, streamHubRoot)))
         {
-            tiers.Add(new SourceTier($"Local-Tv-{idx++}", 0, string.Empty, tDir, IsReadOnly: true));
+            var norm = tDir.Trim().TrimEnd('/', '\\');
+            if (seenLocal.Add($"t:{norm}"))
+            {
+                tiers.Add(new SourceTier($"Local-Tv-{idx++}", 0, string.Empty, tDir, IsReadOnly: true));
+            }
         }
 
         // Tier 1..N: Ordered server profiles (lower Priority value = higher priority)
@@ -113,11 +114,22 @@ public static class CrossSourceDeduplicator
 
     private static bool IsStreamHubPath(string path, string streamHubRoot)
     {
-        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(streamHubRoot))
+        if (string.IsNullOrWhiteSpace(path))
         {
             return false;
         }
+
         var normPath = path.Replace('\\', '/').TrimEnd('/');
+        if (normPath.Contains("/streams/dexter", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(streamHubRoot))
+        {
+            return false;
+        }
+
         var normHub = streamHubRoot.Replace('\\', '/').TrimEnd('/');
         return normPath.StartsWith(normHub, StringComparison.OrdinalIgnoreCase);
     }
@@ -162,6 +174,7 @@ public static class CrossSourceDeduplicator
                 {
                     var canReplaceExisting = !existing.Value.Tier.IsReadOnly &&
                         Directory.Exists(existing.Value.Dir) &&
+                        !string.Equals(existing.Value.Dir, dir, StringComparison.OrdinalIgnoreCase) &&
                         score > existing.Value.Score &&
                         (qualityLanguageFirst || existing.Value.Tier.Priority == tier.Priority);
 
@@ -172,7 +185,8 @@ public static class CrossSourceDeduplicator
                             Directory.Delete(existing.Value.Dir, recursive: true);
                             removedMovies++;
                             removedDirs++;
-                            logger?.LogInformation("Dedup: replaced lower-quality/language movie '{OldDir}' ({OldTier}, score={OldScore}) with '{NewDir}' ({NewTier}, score={NewScore})",
+                            logger?.LogInformation(
+                                "Dedup: replaced lower-quality/language movie '{OldDir}' ({OldTier}, score={OldScore}) with '{NewDir}' ({NewTier}, score={NewScore})",
                                 Path.GetFileName(existing.Value.Dir), existing.Value.Tier.Name, existing.Value.Score, Path.GetFileName(dir), tier.Name, score);
                         }
                         catch (Exception ex)
@@ -180,7 +194,7 @@ public static class CrossSourceDeduplicator
                             logger?.LogDebug(ex, "Could not delete replaced movie dir {Dir}", existing.Value.Dir);
                         }
                     }
-                    else if (!tier.IsReadOnly && hasStrm && !hasRealVideo)
+                    else if (!tier.IsReadOnly && hasStrm && !hasRealVideo && !string.Equals(existing.Value.Dir, dir, StringComparison.OrdinalIgnoreCase))
                     {
                         try
                         {
@@ -205,40 +219,6 @@ public static class CrossSourceDeduplicator
         }
 
         return (removedMovies, removedDirs);
-    }
-
-    public static int ScoreDirectoryNfo(string dirOrFile)
-    {
-        try
-        {
-            var nfoPath = Directory.Exists(dirOrFile)
-                ? Directory.EnumerateFiles(dirOrFile, "*.nfo", SearchOption.TopDirectoryOnly).FirstOrDefault()
-                : (File.Exists(Path.ChangeExtension(dirOrFile, ".nfo")) ? Path.ChangeExtension(dirOrFile, ".nfo") : null);
-
-            if (string.IsNullOrWhiteSpace(nfoPath) || !File.Exists(nfoPath))
-            {
-                return 0;
-            }
-
-            var xml = File.ReadAllText(nfoPath);
-            var hasDe = Regex.IsMatch(xml, @"<language>\s*(?:deu|ger|de)\s*</language>", RegexOptions.IgnoreCase);
-            var hasEn = Regex.IsMatch(xml, @"<language>\s*(?:eng|en)\s*</language>", RegexOptions.IgnoreCase);
-            var hasAnyLang = Regex.IsMatch(xml, @"<language>\s*[^<\s]+\s*</language>", RegexOptions.IgnoreCase);
-            var langScore = (hasDe && hasEn) ? 400 : hasDe ? 300 : hasEn ? 200 : hasAnyLang ? 100 : 0;
-
-            var resScore = 0;
-            var heightMatch = Regex.Match(xml, @"<height>\s*(\d+)\s*</height>", RegexOptions.IgnoreCase);
-            if (heightMatch.Success && int.TryParse(heightMatch.Groups[1].Value, out var h))
-            {
-                resScore = h >= 2100 ? 40 : h >= 1000 ? 30 : h >= 700 ? 20 : 10;
-            }
-
-            return langScore + resScore;
-        }
-        catch
-        {
-            return 0;
-        }
     }
 
     private static (int RemovedEpisodes, int MergedEpisodes, int RemovedDirs) DeduplicateAndMergeSeries(
@@ -278,7 +258,6 @@ public static class CrossSourceDeduplicator
                     continue;
                 }
 
-                // Always remove redundant .strm files in the same folder when a real video OR multiple .strm files exist for the same SxxExx.
                 if (!tier.IsReadOnly)
                 {
                     removedEps += DeduplicateEpisodesWithinFolder(episodes, logger);
@@ -286,19 +265,15 @@ public static class CrossSourceDeduplicator
 
                 var hasRealVideos = tier.IsReadOnly || Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
                     .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
-                var qualityScore = ScoreSeriesQuality(dir, episodes);
-                var hasS01E01 = episodes.ContainsKey((1, 1));
-                var hasRichNfo = HasRichTvShowNfo(dir);
-
                 candidates.Add(new SeriesCandidate(
                     dir,
                     tier,
                     keys,
                     episodes,
                     hasRealVideos,
-                    qualityScore,
-                    hasS01E01,
-                    hasRichNfo));
+                    ScoreSeriesQuality(dir, episodes),
+                    episodes.ContainsKey((1, 1)),
+                    HasRichTvShowNfo(dir)));
             }
         }
 
@@ -307,7 +282,7 @@ public static class CrossSourceDeduplicator
             return (removedEps, mergedEps, removedDirs);
         }
 
-        // Group same-tier and cross-tier series folders transitively by any shared identity key (tvdb/tmdb/imdb/title).
+        // Union-Find groups both same-profile duplicates and cross-profile duplicates transitively.
         var parent = Enumerable.Range(0, candidates.Count).ToArray();
         int Find(int x)
         {
@@ -322,10 +297,7 @@ public static class CrossSourceDeduplicator
         {
             var ra = Find(a);
             var rb = Find(b);
-            if (ra != rb)
-            {
-                parent[rb] = ra;
-            }
+            if (ra != rb) parent[rb] = ra;
         }
 
         var keyOwner = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -358,10 +330,7 @@ public static class CrossSourceDeduplicator
 
         foreach (var group in groups.Values)
         {
-            if (group.Count < 2)
-            {
-                continue;
-            }
+            if (group.Count < 2) continue;
 
             var ranked = RankSeriesCandidates(group, qualityLanguageFirst);
             var master = ranked[0];
@@ -371,14 +340,10 @@ public static class CrossSourceDeduplicator
             {
                 if (loser.Tier.IsReadOnly && loser.HasRealVideos)
                 {
-                    foreach (var epKey in loser.Episodes.Keys)
-                    {
-                        masterEpisodes.Add(epKey);
-                    }
+                    foreach (var epKey in loser.Episodes.Keys) masterEpisodes.Add(epKey);
                     continue;
                 }
 
-                // Preserve tvshow.nfo if master is writable and lacks one.
                 if (!master.Tier.IsReadOnly)
                 {
                     var masterNfo = Path.Combine(master.Dir, "tvshow.nfo");
@@ -527,222 +492,6 @@ public static class CrossSourceDeduplicator
             .ThenByDescending(c => c.HasRichNfo)
             .ThenBy(c => c.Dir, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
-
-    private static int ScoreSeriesQuality(string dir, Dictionary<(int Season, int Episode), List<string>> episodes)
-    {
-        var best = ScoreDirectoryNfo(dir);
-        if (best > 0)
-        {
-            return best;
-        }
-
-        var checkedCount = 0;
-        foreach (var files in episodes.Values)
-        {
-            foreach (var f in files)
-            {
-                var s = ScoreDirectoryNfo(f);
-                if (s > best)
-                {
-                    best = s;
-                }
-                checkedCount++;
-                if (checkedCount >= 5)
-                {
-                    return best;
-                }
-            }
-        }
-
-        return best;
-    }
-
-    private static bool HasRichTvShowNfo(string dir)
-    {
-        try
-        {
-            var nfo = Path.Combine(dir, "tvshow.nfo");
-            if (!File.Exists(nfo))
-            {
-                return false;
-            }
-            var xml = File.ReadAllText(nfo);
-            return xml.Contains("<plot>", StringComparison.OrdinalIgnoreCase) ||
-                   xml.Contains("<thumb", StringComparison.OrdinalIgnoreCase) ||
-                   xml.Contains("<tmdbid>", StringComparison.OrdinalIgnoreCase) ||
-                   xml.Contains("<tvdbid>", StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static Dictionary<(int Season, int Episode), List<string>> IndexEpisodes(string seriesDir, bool includeRealVideos)
-    {
-        var map = new Dictionary<(int Season, int Episode), List<string>>();
-        foreach (var file in Directory.EnumerateFiles(seriesDir, "*.*", SearchOption.AllDirectories))
-        {
-            var ext = Path.GetExtension(file);
-            var isStrm = string.Equals(ext, ".strm", StringComparison.OrdinalIgnoreCase);
-            var isReal = VideoExtensions.Contains(ext);
-            if (!isStrm && !(includeRealVideos && isReal))
-            {
-                continue;
-            }
-
-            var match = SeasonEpRegex.Match(Path.GetFileNameWithoutExtension(file));
-            if (!match.Success)
-            {
-                continue;
-            }
-
-            if (int.TryParse(match.Groups[1].Value, out var s) && int.TryParse(match.Groups[2].Value, out var e))
-            {
-                var key = (s, e);
-                if (!map.TryGetValue(key, out var list))
-                {
-                    list = new List<string>();
-                    map[key] = list;
-                }
-                list.Add(file);
-            }
-        }
-        return map;
-    }
-
-    private static readonly Regex NfoTmdbRegex = new(@"<(?:tmdbid|uniqueid[^>]+type=""tmdb""[^>]*)>\s*(\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex NfoTvdbRegex = new(@"<(?:tvdbid|uniqueid[^>]+type=""tvdb""[^>]*)>\s*(\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex NfoImdbRegex = new(@"<(?:imdbid|imdb|uniqueid[^>]+type=""imdb""[^>]*)>\s*(tt\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex NfoTitleRegex = new(@"<(?:title|originaltitle)>\s*([^<]+?)\s*</(?:title|originaltitle)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static string NormalizeDedupTitle(string title)
-    {
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            return string.Empty;
-        }
-
-        // Decode HTML entities (e.g. &#39;) and collapse apostrophes so "Journey&#39;s" / "God's" matches "journeys" / "gods"
-        var decoded = WebUtility.HtmlDecode(title);
-        var collapsed = decoded.Replace("'", string.Empty).Replace("\u2019", string.Empty);
-        return LocalLibraryMatcher.NormalizeTitle(collapsed);
-    }
-
-    private static void AddTitleKeys(HashSet<string> keys, string rawTitle, bool isMovie, string? year)
-    {
-        var withoutTags = BracketTagRegex.Replace(rawTitle, string.Empty).Trim();
-        var yearMatch = YearSuffixRegex.Match(withoutTags);
-        var effectiveYear = !string.IsNullOrWhiteSpace(year) ? year : (yearMatch.Success ? yearMatch.Groups[1].Value : null);
-        var titleOnly = YearSuffixRegex.Replace(withoutTags, string.Empty).Trim();
-        var normTitle = NormalizeDedupTitle(titleOnly);
-
-        if (!string.IsNullOrWhiteSpace(normTitle))
-        {
-            if (isMovie && !string.IsNullOrWhiteSpace(effectiveYear))
-            {
-                keys.Add($"title:{normTitle}:{effectiveYear}");
-            }
-            keys.Add($"title:{normTitle}");
-        }
-
-        // Also emit prefix before trailing " - Subtitle" when title has multiple dash segments (e.g. "Konosuba - God's Blessing... - Legend of Crimson")
-        var lastDash = titleOnly.LastIndexOf(" - ", StringComparison.Ordinal);
-        if (lastDash > 10)
-        {
-            var prefix = NormalizeDedupTitle(titleOnly[..lastDash]);
-            if (prefix.Length >= 10)
-            {
-                keys.Add($"title:{prefix}");
-            }
-        }
-    }
-
-    internal static List<string> ExtractIdentityKeys(string dirPathOrFolderName, bool isMovie)
-    {
-        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var isExistingDir = Directory.Exists(dirPathOrFolderName);
-        var folderName = isExistingDir ? Path.GetFileName(dirPathOrFolderName) : dirPathOrFolderName;
-
-        var tmdb = TmdbTagRegex.Match(folderName);
-        if (tmdb.Success) keys.Add($"tmdb:{tmdb.Groups[1].Value}");
-        var tvdb = TvdbTagRegex.Match(folderName);
-        if (tvdb.Success) keys.Add($"tvdb:{tvdb.Groups[1].Value}");
-        var imdb = ImdbTagRegex.Match(folderName);
-        if (imdb.Success) keys.Add($"imdb:{imdb.Groups[1].Value.ToLowerInvariant()}");
-
-        var yearMatch = YearSuffixRegex.Match(BracketTagRegex.Replace(folderName, string.Empty).Trim());
-        var year = yearMatch.Success ? yearMatch.Groups[1].Value : null;
-        AddTitleKeys(keys, folderName, isMovie, year);
-
-        if (isExistingDir)
-        {
-            try
-            {
-                var nfoFile = Path.Combine(dirPathOrFolderName, isMovie ? "movie.nfo" : "tvshow.nfo");
-                if (!File.Exists(nfoFile))
-                {
-                    nfoFile = Directory.EnumerateFiles(dirPathOrFolderName, "*.nfo", SearchOption.TopDirectoryOnly).FirstOrDefault() ?? string.Empty;
-                }
-
-                if (!string.IsNullOrWhiteSpace(nfoFile) && File.Exists(nfoFile))
-                {
-                    var xml = File.ReadAllText(nfoFile);
-                    var nTmdb = NfoTmdbRegex.Match(xml);
-                    if (nTmdb.Success) keys.Add($"tmdb:{nTmdb.Groups[1].Value}");
-                    var nTvdb = NfoTvdbRegex.Match(xml);
-                    if (nTvdb.Success) keys.Add($"tvdb:{nTvdb.Groups[1].Value}");
-                    var nImdb = NfoImdbRegex.Match(xml);
-                    if (nImdb.Success) keys.Add($"imdb:{nImdb.Groups[1].Value.ToLowerInvariant()}");
-
-                    foreach (Match tm in NfoTitleRegex.Matches(xml))
-                    {
-                        AddTitleKeys(keys, tm.Groups[1].Value, isMovie, year);
-                    }
-                }
-            }
-            catch
-            {
-                // Ignore transient NFO read errors
-            }
-        }
-
-        return keys.ToList();
-    }
-
-    private static void DeleteStrmAndNfo(string strmPath, ILogger? logger)
-    {
-        try
-        {
-            if (File.Exists(strmPath)) File.Delete(strmPath);
-            var nfo = Path.ChangeExtension(strmPath, ".nfo");
-            if (File.Exists(nfo)) File.Delete(nfo);
-        }
-        catch (Exception ex)
-        {
-            logger?.LogDebug(ex, "Could not delete duplicate strm {Path}", strmPath);
-        }
-    }
-
-    private static bool DeleteIfEmptySeriesDir(string seriesDir)
-    {
-        if (!Directory.Exists(seriesDir)) return false;
-        var hasMedia = Directory.EnumerateFiles(seriesDir, "*.*", SearchOption.AllDirectories)
-            .Any(f => (string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase) &&
-                       !string.Equals(Path.GetFileName(f), "trailer.strm", StringComparison.OrdinalIgnoreCase)) ||
-                      VideoExtensions.Contains(Path.GetExtension(f)));
-        if (hasMedia) return false;
-
-        try
-        {
-            Directory.Delete(seriesDir, recursive: true);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private sealed record SeriesCandidate(

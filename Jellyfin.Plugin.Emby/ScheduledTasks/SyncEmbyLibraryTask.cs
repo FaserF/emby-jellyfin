@@ -120,6 +120,12 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
             changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
         }
+        var health = await EmbyStreamHealthService.PruneDeadStrmsAsync(
+            client.HttpClient,
+            config,
+            _logger,
+            cancellationToken).ConfigureAwait(false);
+        changes += health.RemovedDead + health.RemovedEmptyDirs;
         var streamUpdates = changes > 0
             ? await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
                 _libraryManager,
@@ -655,7 +661,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public static string BuildMovieFolderName(EmbyItemDto m)
     {
         var baseName = SanitizeFileName(EmbyNfoFormatter.CleanTitle(m.Name, m.ProductionYear));
-        var yearPart = m.ProductionYear.HasValue ? $" ({m.ProductionYear.Value})" : string.Empty;
+        baseName = CrossSourceDeduplicator.StripTrailingYears(baseName, out var existingYear);
+        var effectiveYear = m.ProductionYear?.ToString() ?? existingYear;
+        var yearPart = !string.IsNullOrWhiteSpace(effectiveYear) ? $" ({effectiveYear})" : string.Empty;
         var tmdb = m.GetProviderId("Tmdb");
         var imdb = m.GetProviderId("Imdb");
         var idTag = !string.IsNullOrWhiteSpace(tmdb)
@@ -669,7 +677,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public static string BuildSeriesFolderName(EmbyItemDto s)
     {
         var baseName = SanitizeFileName(EmbyNfoFormatter.CleanTitle(s.Name, s.ProductionYear));
-        var yearPart = s.ProductionYear.HasValue ? $" ({s.ProductionYear.Value})" : string.Empty;
+        baseName = CrossSourceDeduplicator.StripTrailingYears(baseName, out var existingYear);
+        var effectiveYear = s.ProductionYear?.ToString() ?? existingYear;
+        var yearPart = !string.IsNullOrWhiteSpace(effectiveYear) ? $" ({effectiveYear})" : string.Empty;
         var tvdb = s.GetProviderId("Tvdb");
         var tmdb = s.GetProviderId("Tmdb");
         var idTag = !string.IsNullOrWhiteSpace(tvdb)
