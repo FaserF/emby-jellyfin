@@ -114,11 +114,17 @@ public static class EmbyStreamHealthService
         var deadParents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var semaphore = new SemaphoreSlim(Math.Max(1, maxConcurrency));
 
+        var publicHost = Uri.TryCreate(config.GetPublicServerUrl(), UriKind.Absolute, out var pubUri)
+            ? pubUri.Host
+            : string.Empty;
+
         foreach (var (host, items) in byHost)
         {
-            // Skip internal Jellyfin proxy URLs during direct remote HEAD checks.
+            // Skip internal/self-proxy Jellyfin URLs during direct remote HEAD checks.
             if (host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
-                host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(publicHost) && host.Equals(publicHost, StringComparison.OrdinalIgnoreCase)) ||
+                items.All(i => i.Url.Contains("/api/embyPlugin/stream/", StringComparison.OrdinalIgnoreCase)))
             {
                 skippedTransient += items.Count;
                 continue;

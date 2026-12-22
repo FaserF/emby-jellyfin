@@ -125,6 +125,38 @@ public sealed class EmbyHealthAndDedupTests
         }
     }
 
+    [Fact]
+    public async Task PruneDeadStrmsAsync_ShouldSkipSelfProxyUrls()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"emby_selfproxy_{Guid.NewGuid():N}");
+        var siloDir = Path.Combine(tmp, "profiles", "silo", "movies", "Some Movie (2025)");
+        Directory.CreateDirectory(siloDir);
+        try
+        {
+            var strmPath = Path.Combine(siloDir, "Some Movie (2025).strm");
+            File.WriteAllText(strmPath, "https://self.invalid/api/embyPlugin/stream/movie-tmdb-123/stream.mkv?profileId=silo");
+
+            var called = false;
+            using var http = new HttpClient(new StubHandler(_ =>
+            {
+                called = true;
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+
+            var config = new PluginConfiguration { StrmLibraryPath = tmp, PublicServerUrl = "https://self.invalid" };
+            var summary = await EmbyStreamHealthService.PruneDeadStrmsAsync(http, config, NullLogger.Instance, CancellationToken.None);
+
+            called.Should().BeFalse();
+            summary.RemovedDead.Should().Be(0);
+            summary.SkippedTransient.Should().Be(1);
+            File.Exists(strmPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
