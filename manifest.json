@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/Jellyfin.Plugin.Emby/thumb.png",
     "versions": [
       {
+        "version": "1.1.6.0",
+        "changelog": "- health: Skip self-proxy URLs (/api/embyPlugin/stream/) during direct upstream 404 health checks",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.6.0/emby.zip",
+        "checksum": "c49c05f20eec09310a4f9a2ab1e9dbab",
+        "timestamp": "2026-12-22T15:26:37Z"
+      },
+      {
+        "version": "1.1.6.0",
+        "changelog": "- health: Skip self-proxy URLs (/api/embyPlugin/stream/) during direct upstream 404 health checks",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.6.0/emby.zip",
+        "checksum": "c49c05f20eec09310a4f9a2ab1e9dbab",
+        "timestamp": "2026-12-22T15:26:37Z"
+      },
+      {
         "version": "1.1.5.0",
         "changelog": "Release 1.1.5.0",
         "targetAbi": "10.10.0.0",
