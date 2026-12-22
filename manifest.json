@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/Jellyfin.Plugin.Emby/thumb.png",
     "versions": [
       {
+        "version": "1.1.7.0",
+        "changelog": "- dedup: Keep exact-title same-tier consolidation while blocking TV dash-prefix spin-off collisions\n- dedup: Never merge TV series with conflicting tvdb/tmdb/imdb IDs or dash-separated spin-off subtitles",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.7.0/emby.zip",
+        "checksum": "c6ef41f0a9b7ff2ddd23f039e61ae230",
+        "timestamp": "2026-12-22T15:45:49Z"
+      },
+      {
+        "version": "1.1.7.0",
+        "changelog": "- dedup: Keep exact-title same-tier consolidation while blocking TV dash-prefix spin-off collisions\n- dedup: Never merge TV series with conflicting tvdb/tmdb/imdb IDs or dash-separated spin-off subtitles",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.7.0/emby.zip",
+        "checksum": "c6ef41f0a9b7ff2ddd23f039e61ae230",
+        "timestamp": "2026-12-22T15:45:49Z"
+      },
+      {
         "version": "1.1.6.0",
         "changelog": "- health: Skip self-proxy URLs (/api/embyPlugin/stream/) during direct upstream 404 health checks",
         "targetAbi": "10.10.0.0",
