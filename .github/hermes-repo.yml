@@ -1,0 +1,26 @@
+line_limit:
+  exclude:
+  - path: Jellyfin.Plugin.Emby/Configuration/ui/ui-core.js
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Api/EmbyApiClient.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Api/SiloApiAdapter.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/ScheduledTasks/SyncEmbyLibraryTask.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Controllers/EmbyPluginController.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Configuration/configPage.html
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Common/CrossSourceDeduplicator.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Services/EmbyStartupService.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Common/EmbyNfoFormatter.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Services/EmbyTransferService.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Common/LocalLibraryMatcher.cs
+    reason: legacy pre-v8 file pending modular split
+  - path: Jellyfin.Plugin.Emby/Models/SiloModels.cs
+    reason: legacy pre-v8 file pending modular split
