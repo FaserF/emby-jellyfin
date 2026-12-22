@@ -157,6 +157,17 @@ public sealed class EmbyHealthAndDedupTests
         }
     }
 
+    [Fact]
+    public void ExtractIdentityKeys_ShouldNotEmitDashPrefixForTvSeries()
+    {
+        var spinoffKeys = CrossSourceDeduplicator.ExtractIdentityKeys("Rick and Morty - The Anime (2024) [tvdbid-420279]", isMovie: false);
+        var parentKeys = CrossSourceDeduplicator.ExtractIdentityKeys("Rick and Morty (2013) [tvdbid-275274]", isMovie: false);
+
+        spinoffKeys.Should().Contain("tvdb:420279");
+        spinoffKeys.Should().NotContain("title:rick and morty");
+        parentKeys.Should().Contain("tvdb:275274");
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

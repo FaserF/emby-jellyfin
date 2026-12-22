@@ -227,13 +227,18 @@ public static partial class CrossSourceDeduplicator
             keys.Add($"title:{normTitle}");
         }
 
-        var lastDash = titleOnly.LastIndexOf(" - ", StringComparison.Ordinal);
-        if (lastDash > 10)
+        // Only emit prefix before trailing " - Subtitle" for movies (never for TV series, so spin-offs like
+        // "Rick and Morty - The Anime" or "The Terminal List - Dark Wolf" never collide with the parent series).
+        if (isMovie)
         {
-            var prefix = NormalizeDedupTitle(titleOnly[..lastDash]);
-            if (prefix.Length >= 10)
+            var lastDash = titleOnly.LastIndexOf(" - ", StringComparison.Ordinal);
+            if (lastDash > 10)
             {
-                keys.Add($"title:{prefix}");
+                var prefix = NormalizeDedupTitle(titleOnly[..lastDash]);
+                if (prefix.Length >= 10)
+                {
+                    keys.Add($"title:{prefix}");
+                }
             }
         }
     }

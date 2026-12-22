@@ -300,18 +300,40 @@ public static partial class CrossSourceDeduplicator
             if (ra != rb) parent[rb] = ra;
         }
 
-        var keyOwner = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // Never union two series candidates that carry different explicit tvdb/tmdb/imdb IDs of the same provider type.
+        bool HaveConflictingExternalIds(SeriesCandidate a, SeriesCandidate b)
+        {
+            foreach (var prefix in new[] { "tvdb:", "tmdb:", "imdb:" })
+            {
+                var aIds = a.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var bIds = b.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (aIds.Count > 0 && bIds.Count > 0 && !aIds.Overlaps(bIds))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        var keyOwner = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < candidates.Count; i++)
         {
             foreach (var k in candidates[i].Keys)
             {
-                if (keyOwner.TryGetValue(k, out var existingIdx))
+                if (keyOwner.TryGetValue(k, out var owners))
                 {
-                    Union(existingIdx, i);
+                    foreach (var existingIdx in owners)
+                    {
+                        if (!HaveConflictingExternalIds(candidates[existingIdx], candidates[i]))
+                        {
+                            Union(existingIdx, i);
+                        }
+                    }
+                    owners.Add(i);
                 }
                 else
                 {
-                    keyOwner[k] = i;
+                    keyOwner[k] = new List<int> { i };
                 }
             }
         }
