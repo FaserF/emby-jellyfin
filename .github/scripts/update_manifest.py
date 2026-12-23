@@ -19,9 +19,9 @@ def format_jellyfin_changelog(raw_md: str, fallback: str) -> str:
     bullets = []
     for line in raw_md.splitlines():
         s = line.strip()
-        if not s or s.startswith("#") or s.startswith(">") or s.startswith("![") or s.startswith("**Affected"):
+        if not s or s.startswith(("#", ">", "![", "**Affected")):
             continue
-        if s.startswith("- ") or s.startswith("* "):
+        if s.startswith(("- ", "* ")):
             item = s[2:].strip()
             item = re.sub(r"\s*\(\[[0-9a-f]{7,}\]\([^)]+\)\)", "", item)
             item = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", item)
