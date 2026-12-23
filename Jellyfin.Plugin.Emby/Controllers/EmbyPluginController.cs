@@ -53,6 +53,24 @@ public class EmbyPluginController : ControllerBase
     private EmbyApiClient CreateClient() =>
         new(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
 
+    private static FaserF.Jellyfin.Common.Updates.GitHubReleaseChecker? _updateChecker;
+
+    [HttpGet("UpdateStatus")]
+    public async Task<ActionResult> GetUpdateStatus(
+        [FromQuery] string channel = "stable",
+        [FromQuery] bool force = false,
+        CancellationToken cancellationToken = default)
+    {
+        var plugin = Plugin.Instance;
+        var version = plugin?.Version.ToString() ?? typeof(EmbyPluginController).Assembly.GetName().Version?.ToString() ?? "0.0.0";
+        var cachePath = plugin is not null ? Path.Combine(plugin.DataFolderPath, "update-cache.json") : null;
+        var checker = _updateChecker ??= new FaserF.Jellyfin.Common.Updates.GitHubReleaseChecker(
+            _httpClientFactory.CreateClient(),
+            cachePath);
+        var result = await checker.CheckAsync("FaserF/emby-jellyfin", version, channel, force, ct: cancellationToken).ConfigureAwait(false);
+        return Ok(result);
+    }
+
     [HttpGet("Script")]
     [AllowAnonymous]
     [Produces("application/javascript")]
