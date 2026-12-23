@@ -109,12 +109,27 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string ExcludedMovieTitles { get; set; } = string.Empty;
     public bool ExcludeMakingOfAndBts { get; set; }
     public bool EnableTmdbPosterFallback { get; set; } = true;
-    public List<SeerrQualityProfile> QualityProfiles { get; set; } = new()
+    public List<SeerrQualityProfile> QualityProfiles { get; set; } = new();
+
+    public static List<SeerrQualityProfile> CreateDefaultQualityProfiles() => new()
     {
         new SeerrQualityProfile { Name = "Anime (DE/EN + Full Series)", Category = "Anime", CutoffQuality = "1080p", PreferredLanguages = "de,en,ja" },
         new SeerrQualityProfile { Name = "Movies (DE/EN Real > .strm)", Category = "Movie", CutoffQuality = "1080p", PreferredLanguages = "de,en" },
         new SeerrQualityProfile { Name = "Series (DE/EN Complete > Partial)", Category = "Series", CutoffQuality = "1080p", PreferredLanguages = "de,en" }
     };
+
+    public List<SeerrQualityProfile> GetEffectiveQualityProfiles()
+    {
+        if (QualityProfiles == null || QualityProfiles.Count == 0)
+        {
+            return CreateDefaultQualityProfiles();
+        }
+
+        return QualityProfiles
+            .GroupBy(p => ($"{p.Name?.Trim()}|{p.Category?.Trim()}").ToUpperInvariant())
+            .Select(g => g.First())
+            .ToList();
+    }
     public AutoModeSettings AutoMode { get; set; } = new();
 
     public int SyncIntervalHours { get; set; }

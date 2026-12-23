@@ -145,7 +145,8 @@ public static class LocalLibraryMatcher
                 foreach (var vf in folders)
                 {
                     var isTypeMatch = string.Equals(vf.CollectionType?.ToString(), collectionType, StringComparison.OrdinalIgnoreCase);
-                    var isEmbyLib = vf.Name.Contains("Emby", StringComparison.OrdinalIgnoreCase);
+                    var isEmbyLib = vf.Name.Contains("Emby", StringComparison.OrdinalIgnoreCase) ||
+                                    vf.Name.Contains("Silo", StringComparison.OrdinalIgnoreCase);
                     if (isTypeMatch && !isEmbyLib && vf.Locations != null)
                     {
                         foreach (var loc in vf.Locations)

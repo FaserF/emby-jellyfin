@@ -118,7 +118,7 @@ public static class SeerrScoringEngine
 
     public static SeerrQualityProfile ResolveProfile(PluginConfiguration config, string? category)
     {
-        var profiles = config.QualityProfiles ?? new List<SeerrQualityProfile>();
+        var profiles = config.GetEffectiveQualityProfiles();
         if (!string.IsNullOrWhiteSpace(category))
         {
             var exact = profiles.FirstOrDefault(p => string.Equals(p.Category, category, StringComparison.OrdinalIgnoreCase));
