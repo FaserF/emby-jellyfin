@@ -87,6 +87,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
         var profiles = _coordinator?.GetOrderedProfiles() ?? Array.Empty<EmbyServerProfile>();
         var changes = 0;
+        var hadPartialFetch = false;
         var changedProfiles = new System.Collections.Concurrent.ConcurrentBag<EmbyServerProfile>();
         if (profiles.Count > 0)
         {
@@ -251,6 +252,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var movies = profile != null
                 ? await client.GetItemsForProfileAsync(profile, "Movie", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false)
                 : await client.GetItemsAsync("Movie", minDateLastSaved: minDate, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (client.LastFetchWasPartial) hadPartialFetch = true;
             logger.LogInformation("Emby Federation: fetched {Count} movies (minDate: {MinDate})", movies.Count, minDate);
             if (config.ApiRequestDelayMs > 0)
             {
@@ -390,6 +392,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             }
             progress?.Report(80);
 
+            if (client.LastFetchWasPartial) hadPartialFetch = true;
             var episodesBySeriesId = episodes
                 .Where(ep => !string.IsNullOrWhiteSpace(ep.SeriesId) && ep.IsPlayableRemoteItem())
                 .GroupBy(ep => ep.SeriesId!, StringComparer.OrdinalIgnoreCase)
@@ -489,7 +492,38 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
             }
 
+            if (minDate.HasValue && seriesMap.Count > 0)
+            {
+                var backfillIds = SeriesGapBackfillHelper.GetSeriesIdsNeedingBackfill(seriesMap, episodesBySeriesId);
+                if (backfillIds.Count > 0)
+                {
+                    var knownEpIds = new HashSet<string>(episodes.Where(e => !string.IsNullOrWhiteSpace(e.Id)).Select(e => e.Id), StringComparer.OrdinalIgnoreCase);
+                    var addedCount = 0;
+                    foreach (var bfSid in backfillIds)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var fullEps = profile != null
+                            ? await client.GetItemsForProfileAsync(profile, "Episode", parentId: bfSid, minDateLastSaved: null, cancellationToken: cancellationToken).ConfigureAwait(false)
+                            : await client.GetItemsAsync("Episode", parentId: bfSid, minDateLastSaved: null, cancellationToken: cancellationToken).ConfigureAwait(false);
+                        if (client.LastFetchWasPartial) hadPartialFetch = true;
+                        foreach (var fe in fullEps)
+                        {
+                            if (!string.IsNullOrWhiteSpace(fe.Id) && knownEpIds.Add(fe.Id))
+                            {
+                                episodes.Add(fe);
+                                addedCount++;
+                            }
+                        }
+                        if (config.ApiRequestDelayMs > 0)
+                            await EmbyApiClient.DelayWithJitterAsync(config.ApiRequestDelayMs, cancellationToken).ConfigureAwait(false);
+                    }
+                    if (addedCount > 0)
+                        logger.LogInformation("Emby Federation: backfilled {Added} missing episodes across {Series} incomplete series.", addedCount, backfillIds.Count);
+                }
+            }
+
             foreach (var ep in episodes)
+
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(ep.Id) || !ep.IsPlayableRemoteItem())
@@ -641,13 +675,20 @@ public class SyncEmbyLibraryTask : IScheduledTask
             changes += PruneItemsBelowMinReleaseYear(moviesDir, tvDir, profile, logger);
         }
 
-        if (profile != null)
+        if (!hadPartialFetch)
         {
-            profile.LastSyncUtc = DateTime.UtcNow;
-            profile.LastSyncItemCount = changes;
+            if (profile != null)
+            {
+                profile.LastSyncUtc = DateTime.UtcNow;
+                profile.LastSyncItemCount = changes;
+            }
+            config.LastSyncUtc = DateTime.UtcNow;
+            config.LastSyncItemCount = changes;
         }
-        config.LastSyncUtc = DateTime.UtcNow;
-        config.LastSyncItemCount = changes;
+        else
+        {
+            logger.LogWarning("Emby Federation: skipping LastSyncUtc advance because one or more remote fetches were partial.");
+        }
         Plugin.Instance?.SaveConfiguration();
 
         logger.LogInformation("Emby Federation sync completed with {Changes} file updates.", changes);

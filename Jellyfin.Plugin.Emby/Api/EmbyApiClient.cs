@@ -35,6 +35,7 @@ public sealed class EmbyApiClient : IDisposable
     }
 
     public HttpClient HttpClient => _httpClient;
+    public bool LastFetchWasPartial { get; private set; }
 
     private static PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
@@ -643,6 +644,7 @@ public sealed class EmbyApiClient : IDisposable
         var pageSize = limit.HasValue && limit.Value > 0 ? Math.Min(limit.Value, 500) : 500;
         var startIndex = 0;
         var activeToken = token;
+        LastFetchWasPartial = false;
         var delayMs = Config.ApiRequestDelayMs > 0 ? Config.ApiRequestDelayMs : 350;
 
         try
@@ -680,12 +682,29 @@ public sealed class EmbyApiClient : IDisposable
                     activeResp = retryResp;
                 }
 
+                var transientAttempts = 0;
+                while ((int)activeResp.StatusCode is 429 or 500 or 502 or 503 or 504 && transientAttempts < 2)
+                {
+                    transientAttempts++;
+                    var backoffMs = transientAttempts == 1 ? 1000 : 2500;
+                    _logger.LogDebug("Transient HTTP {Status} fetching {Types} at {Start}; retry {Attempt}/2", (int)activeResp.StatusCode, includeItemTypes, startIndex, transientAttempts);
+                    await Task.Delay(backoffMs, cancellationToken).ConfigureAwait(false);
+                    retryResp?.Dispose();
+                    using var reqRetry = new HttpRequestMessage(HttpMethod.Get, sb.ToString());
+                    PrepareHeaders(reqRetry, activeToken);
+                    retryResp = await _httpClient.SendAsync(reqRetry, cancellationToken).ConfigureAwait(false);
+                    activeResp = retryResp;
+                }
+
                 try
                 {
                     if (!activeResp.IsSuccessStatusCode)
                     {
+                        LastFetchWasPartial = true;
+                        _logger.LogWarning("Aborting remote fetch ({Types}) on {Url} at StartIndex={Start} with HTTP {Status}", includeItemTypes, baseUrl, startIndex, (int)activeResp.StatusCode);
                         break;
                     }
+
 
                     var json = await activeResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                     var envelope = JsonSerializer.Deserialize<EmbyItemsEnvelope>(json, JsonOpts);
@@ -725,6 +744,7 @@ public sealed class EmbyApiClient : IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed fetching remote items ({Types}) from {Url}", includeItemTypes, baseUrl);
+            LastFetchWasPartial = true;
             return allItems;
         }
     }

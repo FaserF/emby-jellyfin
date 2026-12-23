@@ -142,10 +142,7 @@ public static partial class CrossSourceDeduplicator
 
         foreach (var tier in tiers)
         {
-            if (string.IsNullOrWhiteSpace(tier.MoviesDir) || !Directory.Exists(tier.MoviesDir))
-            {
-                continue;
-            }
+            if (string.IsNullOrWhiteSpace(tier.MoviesDir) || !Directory.Exists(tier.MoviesDir)) { continue; }
 
             foreach (var dir in Directory.GetDirectories(tier.MoviesDir))
             {
@@ -153,10 +150,7 @@ public static partial class CrossSourceDeduplicator
                 var hasRealVideo = Directory.EnumerateFiles(dir, "*.*", SearchOption.TopDirectoryOnly)
                     .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
 
-                if (!hasStrm && !hasRealVideo)
-                {
-                    continue;
-                }
+                if (!hasStrm && !hasRealVideo) { continue; }
 
                 var keys = ExtractIdentityKeys(dir, isMovie: true);
                 var score = ScoreDirectoryNfo(dir);
@@ -178,8 +172,9 @@ public static partial class CrossSourceDeduplicator
                         !string.Equals(existing.Value.Dir, dir, StringComparison.OrdinalIgnoreCase) &&
                         score > existing.Value.Score &&
                         (qualityLanguageFirst || existing.Value.Tier.Priority == tier.Priority);
+                    var movieTiePrefersNew = !existing.Value.Tier.IsReadOnly && !string.Equals(existing.Value.Dir, dir, StringComparison.OrdinalIgnoreCase) && score == existing.Value.Score && SeriesGapBackfillHelper.HasDoubledYear(existing.Value.Dir) && !SeriesGapBackfillHelper.HasDoubledYear(dir);
 
-                    if (canReplaceExisting)
+                    if (canReplaceExisting || movieTiePrefersNew)
                     {
                         try
                         {
@@ -234,19 +229,13 @@ public static partial class CrossSourceDeduplicator
 
         foreach (var tier in tiers)
         {
-            if (string.IsNullOrWhiteSpace(tier.TvDir) || !Directory.Exists(tier.TvDir))
-            {
-                continue;
-            }
+            if (string.IsNullOrWhiteSpace(tier.TvDir) || !Directory.Exists(tier.TvDir)) { continue; }
 
             foreach (var dir in Directory.GetDirectories(tier.TvDir))
             {
                 var dirName = Path.GetFileName(dir);
                 var keys = ExtractIdentityKeys(dir, isMovie: false);
-                if (keys.Count == 0)
-                {
-                    continue;
-                }
+                if (keys.Count == 0) { continue; }
 
                 var episodes = IndexEpisodes(dir, tier.IsReadOnly);
                 if (episodes.Count == 0)
@@ -480,6 +469,7 @@ public static partial class CrossSourceDeduplicator
                 .ThenByDescending(c => c.Episodes.Count)
                 .ThenByDescending(c => c.HasS01E01)
                 .ThenByDescending(c => c.HasRichNfo)
+            .ThenBy(c => SeriesGapBackfillHelper.HasDoubledYear(c.Dir) ? 1 : 0)
                 .ThenBy(c => c.Dir, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
@@ -491,6 +481,7 @@ public static partial class CrossSourceDeduplicator
             .ThenByDescending(c => c.QualityScore)
             .ThenByDescending(c => c.HasS01E01)
             .ThenByDescending(c => c.HasRichNfo)
+            .ThenBy(c => SeriesGapBackfillHelper.HasDoubledYear(c.Dir) ? 1 : 0)
             .ThenBy(c => c.Dir, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
