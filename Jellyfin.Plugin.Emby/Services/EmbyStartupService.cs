@@ -250,7 +250,7 @@ public class EmbyStartupService : IHostedService
                 var moviesVf = vfs.FirstOrDefault(v => string.Equals(v.Name, moviesLibName, StringComparison.OrdinalIgnoreCase))
                                ?? vfs.FirstOrDefault(v => v.CollectionType == CollectionTypeOptions.movies || string.Equals(v.CollectionType?.ToString(), "movies", StringComparison.OrdinalIgnoreCase));
 
-                if (moviesVf != null && config.EnableMoviesFederation && (moviesVf.Locations == null || !moviesVf.Locations.Contains(moviesDir)))
+                if (moviesVf != null && config.EnableMoviesFederation && !ContainsNormalizedPath(moviesVf.Locations, moviesDir))
                 {
                     _libraryManager.AddMediaPath(moviesVf.Name, new MediaPathInfo { Path = moviesDir });
                     _logger.LogInformation("Attached Emby movies path {Path} to Jellyfin library '{Library}'", moviesDir, moviesVf.Name);
@@ -259,7 +259,7 @@ public class EmbyStartupService : IHostedService
                 var seriesVf = vfs.FirstOrDefault(v => string.Equals(v.Name, seriesLibName, StringComparison.OrdinalIgnoreCase))
                                ?? vfs.FirstOrDefault(v => v.CollectionType == CollectionTypeOptions.tvshows || string.Equals(v.CollectionType?.ToString(), "tvshows", StringComparison.OrdinalIgnoreCase));
 
-                if (seriesVf != null && config.EnableSeriesFederation && (seriesVf.Locations == null || !seriesVf.Locations.Contains(tvDir)))
+                if (seriesVf != null && config.EnableSeriesFederation && !ContainsNormalizedPath(seriesVf.Locations, tvDir))
                 {
                     _libraryManager.AddMediaPath(seriesVf.Name, new MediaPathInfo { Path = tvDir });
                     _logger.LogInformation("Attached Emby series path {Path} to Jellyfin library '{Library}'", tvDir, seriesVf.Name);

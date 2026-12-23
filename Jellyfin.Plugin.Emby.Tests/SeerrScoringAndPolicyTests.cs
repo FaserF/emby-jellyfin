@@ -77,4 +77,26 @@ public class SeerrScoringAndPolicyTests
         profile.MatchesSeriesPolicy(blueBox, oversizedEpisodes).Should().BeFalse();
         profile.MatchesSeriesPolicy(excluded, null).Should().BeFalse();
     }
+
+    [Fact]
+    public void GetEffectiveQualityProfiles_ShouldReturnDefaultsAndDeduplicate()
+    {
+        var emptyConfig = new PluginConfiguration();
+        var defaults = emptyConfig.GetEffectiveQualityProfiles();
+        defaults.Should().HaveCount(3);
+        defaults.Select(p => p.Category).Should().Contain(new[] { "Anime", "Movie", "Series" });
+
+        var dupConfig = new PluginConfiguration
+        {
+            QualityProfiles = new List<SeerrQualityProfile>
+            {
+                new() { Name = "Custom", Category = "Movie", CutoffQuality = "1080p", PreferredLanguages = "de,en" },
+                new() { Name = " custom ", Category = "movie", CutoffQuality = "4K", PreferredLanguages = "en" }
+            }
+        };
+
+        var effective = dupConfig.GetEffectiveQualityProfiles();
+        effective.Should().HaveCount(1);
+        effective[0].CutoffQuality.Should().Be("1080p");
+    }
 }
