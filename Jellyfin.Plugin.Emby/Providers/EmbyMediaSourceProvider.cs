@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Jellyfin.Plugin.Emby.Api;
+using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Jellyfin.Plugin.Emby.Services;
@@ -11,6 +12,7 @@ using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Emby.Providers;
@@ -27,6 +29,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
     private readonly ILogger<EmbyMediaSourceProvider> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly EmbyMultiServerCoordinator? _coordinator;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public int Order => -100;
 
@@ -38,12 +41,14 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
         IHttpClientFactory httpClientFactory,
         ILogger<EmbyMediaSourceProvider> logger,
         ILoggerFactory loggerFactory,
-        EmbyMultiServerCoordinator? coordinator = null)
+        EmbyMultiServerCoordinator? coordinator = null,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _loggerFactory = loggerFactory;
         _coordinator = coordinator;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSources(BaseItem item, CancellationToken cancellationToken)
@@ -63,7 +68,8 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
         var cacheKey = $"emby_{profile?.Id ?? "default"}_{embyId}";
         if (_sourceCache.TryGetValue(cacheKey, out var cached) && DateTime.UtcNow - cached.CachedAt < CacheTtl)
         {
-            return cached.Sources.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}")).ToList();
+            var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+            return cached.Sources.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}", _httpContextAccessor, cfg.PublicServerUrl)).ToList();
         }
 
         try
@@ -80,7 +86,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             }
 
             var resolved = await lookupTask.ConfigureAwait(false);
-            return resolved.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}")).ToList();
+            return resolved.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}", _httpContextAccessor, config.PublicServerUrl)).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -390,19 +396,35 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
         }
     }
 
-    private static MediaSourceInfo CloneMediaSource(MediaSourceInfo src, string id)
+    private static MediaSourceInfo CloneMediaSource(
+        MediaSourceInfo src,
+        string id,
+        IHttpContextAccessor? httpContextAccessor = null,
+        string? configuredPublicUrl = null)
     {
+        var rewrittenPath = !string.IsNullOrWhiteSpace(src.Path)
+            ? RequestOriginRewriter.RewriteSelfHostedUrl(src.Path, httpContextAccessor, configuredPublicUrl)
+            : src.Path;
+        var supportsDirectPlay = src.SupportsDirectPlay;
+        if (!supportsDirectPlay &&
+            !string.IsNullOrWhiteSpace(rewrittenPath) &&
+            !RequestOriginRewriter.IsLoopbackUrl(rewrittenPath) &&
+            rewrittenPath.Contains("/api/embyPlugin/stream/", StringComparison.OrdinalIgnoreCase))
+        {
+            supportsDirectPlay = true;
+        }
+
         return new MediaSourceInfo
         {
             Id = id,
             Name = src.Name,
-            Path = src.Path,
+            Path = rewrittenPath,
             Protocol = src.Protocol,
             Container = src.Container,
             Size = src.Size,
             Bitrate = src.Bitrate,
             IsRemote = src.IsRemote,
-            SupportsDirectPlay = src.SupportsDirectPlay,
+            SupportsDirectPlay = supportsDirectPlay,
             SupportsDirectStream = src.SupportsDirectStream,
             SupportsTranscoding = src.SupportsTranscoding,
             SupportsProbing = src.SupportsProbing,

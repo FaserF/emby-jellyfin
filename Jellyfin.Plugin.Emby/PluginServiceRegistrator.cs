@@ -17,6 +17,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
+        serviceCollection.AddHttpContextAccessor();
         serviceCollection.AddHttpClient("Emby");
         serviceCollection.AddSingleton<EmbyMultiServerCoordinator>();
         serviceCollection.AddSingleton<EmbyTransferService>();
