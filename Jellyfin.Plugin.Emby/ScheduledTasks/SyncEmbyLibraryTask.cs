@@ -3,6 +3,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
+using FaserF.Jellyfin.Common.Concurrency;
+using FaserF.Jellyfin.Common.IO;
+using FaserF.Jellyfin.Common.Library;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Jellyfin.Plugin.Emby.Providers;
@@ -61,17 +64,15 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public string Description => "Synchronizes Movies, Series, Seasons, and Episodes from configured Emby, Jellyfin, and Silo servers into lightweight .strm and .nfo pointers with priority-aware merging.";
     public string Category => "Media Federation";
 
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
-    {
-        return new[]
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() =>
+    [
+        new TaskTriggerInfo
         {
-            new TaskTriggerInfo
-            {
-                Type = TaskTriggerInfoType.IntervalTrigger,
-                IntervalTicks = TimeSpan.FromHours(12).Ticks
-            }
-        };
-    }
+            Type = TaskTriggerInfoType.DailyTrigger,
+            TimeOfDayTicks = TimeSpan.FromMinutes(90).Ticks,
+            MaxRuntimeTicks = TimeSpan.FromMinutes(30).Ticks
+        }
+    ];
 
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
@@ -86,27 +87,40 @@ public class SyncEmbyLibraryTask : IScheduledTask
         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
         var profiles = _coordinator?.GetOrderedProfiles() ?? Array.Empty<EmbyServerProfile>();
         var changes = 0;
+        var changedProfiles = new System.Collections.Concurrent.ConcurrentBag<EmbyServerProfile>();
         if (profiles.Count > 0)
         {
             var seenExternalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var profile in profiles.Where(p => p.EnableLibraryFederation))
+            var enabledProfiles = profiles.Where(p => p.EnableLibraryFederation).ToList();
+            // Serialize shared seenExternalIds access via seenLock inside TryMarkExternalId
+            var seenLock = new object();
+            await BoundedParallel.ForEachAsync(enabledProfiles, maxConcurrency: 2, async (profile, ct) =>
             {
                 if (!profile.IsOnline &&
                     profile.OfflineCleanupGraceDays > 0 &&
                     profile.LastOnlineUtc.HasValue &&
                     (DateTime.UtcNow - profile.LastOnlineUtc.Value).TotalDays >= profile.OfflineCleanupGraceDays)
                 {
-                    changes += CleanupOfflineProfileStorage(config, profile, _logger);
-                    continue;
+                    var removed = CleanupOfflineProfileStorage(config, profile, _logger);
+                    if (removed > 0)
+                    {
+                        Interlocked.Add(ref changes, removed);
+                        changedProfiles.Add(profile);
+                    }
+                    return;
                 }
 
-                var profileChanges = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, profile: profile, transferService: _transferService, seenExternalIds: seenExternalIds).ConfigureAwait(false);
+                var profileChanges = await PerformSyncAsync(client, config, _logger, progress, ct, isManual: false, libraryManager: _libraryManager, profile: profile, transferService: _transferService, seenExternalIds: seenExternalIds, seenLock: seenLock).ConfigureAwait(false);
                 if (profile.IsOnline)
                 {
                     profile.LastOnlineUtc = DateTime.UtcNow;
                 }
-                changes += profileChanges;
-            }
+                if (profileChanges > 0)
+                {
+                    Interlocked.Add(ref changes, profileChanges);
+                    changedProfiles.Add(profile);
+                }
+            }, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -120,12 +134,6 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
             changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
         }
-        var health = await EmbyStreamHealthService.PruneDeadStrmsAsync(
-            client.HttpClient,
-            config,
-            _logger,
-            cancellationToken).ConfigureAwait(false);
-        changes += health.RemovedDead + health.RemovedEmptyDirs;
         var streamUpdates = changes > 0
             ? await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
                 _libraryManager,
@@ -141,7 +149,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var changedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (profiles.Count > 0)
             {
-                foreach (var p in profiles.Where(p => p.Enabled && p.EnableLibraryFederation))
+                foreach (var p in changedProfiles)
                 {
                     var (pm, pt) = p.GetStorageDirectories(rootDir);
                     changedRoots.Add(pm);
@@ -154,7 +162,10 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 changedRoots.Add(Path.Combine(rootDir, "tv"));
             }
 
-            await QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots, cancellationToken).ConfigureAwait(false);
+            if (changedRoots.Count > 0)
+            {
+                await QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots, cancellationToken).ConfigureAwait(false);
+            }
             await TriggerSeerrScanAsync(client.HttpClient, config, _logger, cancellationToken).ConfigureAwait(false);
         }
 
@@ -171,7 +182,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
         ILibraryManager? libraryManager = null,
         EmbyServerProfile? profile = null,
         EmbyTransferService? transferService = null,
-        HashSet<string>? seenExternalIds = null)
+        HashSet<string>? seenExternalIds = null,
+        object? seenLock = null)
     {
         var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
         var (preMoviesDir, preTvDir) = profile != null
@@ -280,7 +292,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 activeMovieDirs.Add(folderName);
                 var movieStem = Path.Combine(embyMovieDir, folderName);
                 var movieStrm = $"{movieStem}.strm";
-                if (shouldCrossProfileDedupe && !TryMarkExternalId(seenExternalIds!, "movie", m))
+                if (shouldCrossProfileDedupe && !TryMarkExternalId(seenExternalIds!, "movie", m, seenLock))
                 {
                     continue;
                 }
@@ -643,14 +655,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
     private static string BuildStrmContent(PluginConfiguration config, string baseUrl, string token, string embyItemId, EmbyServerProfile? profile = null)
     {
-        var serverType = profile?.GetEffectiveServerType()
-            ?? (config.EmbyServerType != RemoteServerType.Auto ? config.EmbyServerType : config.EmbyDetectedServerType);
-        if (config.UseDirectEmbyStreamUrls && serverType != RemoteServerType.Silo)
-        {
-            var prefix = EmbyServerProfile.GetApiPrefix(serverType);
-            return $"{baseUrl.TrimEnd('/')}{prefix}/Videos/{Uri.EscapeDataString(embyItemId)}/stream?static=true&api_key={Uri.EscapeDataString(token)}\n";
-        }
-
+        // Always emit stable token-free plugin URLs. When UseDirectEmbyStreamUrls is enabled,
+        // EmbyPluginController.StreamEmbyItem resolves the active token and returns HTTP 302.
         var pubUrl = config.GetPublicServerUrl();
         var profileQuery = profile != null && !string.IsNullOrWhiteSpace(profile.Id)
             ? $"?profileId={Uri.EscapeDataString(profile.Id)}"
@@ -690,58 +696,10 @@ public class SyncEmbyLibraryTask : IScheduledTask
         return $"{baseName}{yearPart}{idTag} [EmbySeries-{s.Id}]";
     }
 
-    public static string SanitizeFileName(string? name)
-    {
-        var raw = string.IsNullOrWhiteSpace(name) ? "Unknown" : name.Trim();
-        var cleaned = UnsafeFileChars.Replace(raw, " - ");
-        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim(' ', '.');
-        return cleaned.Length > 140 ? cleaned[..140].Trim() : (string.IsNullOrWhiteSpace(cleaned) ? "Unknown" : cleaned);
-    }
+    public static string SanitizeFileName(string? name) => PathSanitizer.SanitizeFileName(name, maxLength: 140);
 
     public static bool WriteIfChanged(string path, string content, ILogger? logger = null)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                var info = new FileInfo(path);
-                if (Math.Abs(info.Length - Encoding.UTF8.GetByteCount(content)) <= 8)
-                {
-                    var existing = File.ReadAllText(path, Encoding.UTF8);
-                    var normExisting = existing.TrimEnd('\r', '\n').Replace("\r\n", "\n").TrimStart('\uFEFF');
-                    var normContent = content.TrimEnd('\r', '\n').Replace("\r\n", "\n").TrimStart('\uFEFF');
-                    if (string.Equals(normExisting, normContent, StringComparison.Ordinal))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            var dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
-            File.WriteAllText(path, content, new UTF8Encoding(false));
-            return true;
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            logger?.LogWarning("Access denied writing {Path}: {Message}", path, ex.Message);
-            return false;
-        }
-        catch (IOException ex)
-        {
-            logger?.LogWarning("IO error writing {Path}: {Message}", path, ex.Message);
-            return false;
-        }
-        catch (Exception ex)
-        {
-            logger?.LogWarning(ex, "Failed to write file {Path}", path);
-            return false;
-        }
-    }
+        => StrmFileWriter.WriteIfChangedAsync(path, content, logger, CancellationToken.None).GetAwaiter().GetResult();
 
     private static int CleanupOfflineProfileStorage(PluginConfiguration config, EmbyServerProfile profile, ILogger logger)
     {
@@ -1117,49 +1075,12 @@ public class SyncEmbyLibraryTask : IScheduledTask
             return;
         }
 
-        if (directoryService == null)
-        {
-            libraryManager.QueueLibraryScan();
-            return;
-        }
-
-        var refreshed = 0;
-        var seenFolders = new HashSet<Guid>();
-        foreach (var path in targetPaths.Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (libraryManager.FindByPath(path, true) is Folder folder && seenFolders.Add(folder.Id))
-            {
-                try
-                {
-                    var opts = new MetadataRefreshOptions(directoryService)
-                    {
-                        MetadataRefreshMode = MetadataRefreshMode.Default,
-                        ImageRefreshMode = MetadataRefreshMode.Default,
-                        ReplaceAllMetadata = false
-                    };
-                    await folder.ValidateChildren(new Progress<double>(), opts, recursive: true, cancellationToken: cancellationToken).ConfigureAwait(false);
-                    refreshed++;
-                    await Task.Delay(25, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    logger.LogDebug(ex, "Targeted folder refresh failed for {Path}", path);
-                }
-            }
-        }
-
-        if (refreshed > 0)
-        {
-            logger.LogInformation("Completed targeted refresh across {Count} federated folder(s) without full global scan.", refreshed);
-        }
-        else
-        {
-            libraryManager.QueueLibraryScan();
-        }
+        using var coordinator = new DebouncedRefreshCoordinator(libraryManager, libraryMonitor: null, directoryService, logger);
+        coordinator.ReportChangedPaths(targetPaths);
+        await coordinator.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool TryMarkExternalId(HashSet<string> seen, string prefix, EmbyItemDto item)
+    private static bool TryMarkExternalId(HashSet<string> seen, string prefix, EmbyItemDto item, object? seenLock = null)
     {
         var key = item.GetProviderId("Tmdb") ?? item.GetProviderId("Tvdb") ?? item.GetProviderId("Imdb");
         if (string.IsNullOrWhiteSpace(key))
@@ -1167,6 +1088,15 @@ public class SyncEmbyLibraryTask : IScheduledTask
             return true;
         }
 
-        return seen.Add($"{prefix}:{key.Trim()}");
+        var token = $"{prefix}:{key.Trim()}";
+        if (seenLock == null)
+        {
+            return seen.Add(token);
+        }
+
+        lock (seenLock)
+        {
+            return seen.Add(token);
+        }
     }
 }

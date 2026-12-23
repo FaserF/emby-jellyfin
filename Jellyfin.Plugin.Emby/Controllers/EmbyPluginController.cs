@@ -325,7 +325,12 @@ public class EmbyPluginController : ControllerBase
         var config = Config;
         using var client = CreateClient();
         var changes = await SyncEmbyLibraryTask.PerformSyncAsync(client, config, _logger, null, cancellationToken, isManual: true, libraryManager: _libraryManager).ConfigureAwait(false);
-        _libraryManager.QueueLibraryScan();
+        if (changes > 0)
+        {
+            using var coordinator = new FaserF.Jellyfin.Common.Library.DebouncedRefreshCoordinator(_libraryManager, logger: _logger);
+            coordinator.ReportChangedPath(config.StrmLibraryPath ?? "/data/emby");
+            await coordinator.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
         return Ok(new { ok = true, changes });
     }
 

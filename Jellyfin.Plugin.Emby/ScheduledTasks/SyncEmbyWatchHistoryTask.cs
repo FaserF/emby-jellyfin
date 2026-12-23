@@ -87,6 +87,21 @@ public class SyncEmbyWatchHistoryTask : IScheduledTask
             IncludeItemTypes = new[] { BaseItemKind.Episode, BaseItemKind.Movie },
             Recursive = true
         });
+        var itemIndex = new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in allLibraryItems)
+        {
+            var pid = EmbyIdKeys.GetItemId(item.ProviderIds);
+            if (!string.IsNullOrWhiteSpace(pid))
+            {
+                itemIndex.TryAdd(pid, item);
+            }
+
+            var pathId = EmbyIdKeys.ExtractItemIdFromPath(item.Path);
+            if (!string.IsNullOrWhiteSpace(pathId))
+            {
+                itemIndex.TryAdd(pathId, item);
+            }
+        }
 
         for (var i = 0; i < accounts.Count; i++)
         {
@@ -110,11 +125,7 @@ public class SyncEmbyWatchHistoryTask : IScheduledTask
 
                 foreach (var embyItem in playedItems.Concat(resumeItems))
                 {
-                    var candidate = allLibraryItems.FirstOrDefault(e =>
-                        string.Equals(EmbyIdKeys.GetItemId(e.ProviderIds), embyItem.Id, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(EmbyIdKeys.ExtractItemIdFromPath(e.Path), embyItem.Id, StringComparison.OrdinalIgnoreCase));
-
-                    if (candidate == null)
+                    if (string.IsNullOrWhiteSpace(embyItem.Id) || !itemIndex.TryGetValue(embyItem.Id, out var candidate))
                     {
                         continue;
                     }

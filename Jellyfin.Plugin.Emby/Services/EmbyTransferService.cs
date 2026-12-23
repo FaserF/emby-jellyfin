@@ -444,7 +444,12 @@ public sealed class EmbyTransferService : BackgroundService
             job.UpdatedUtc = DateTime.UtcNow;
             SaveState();
 
-            _libraryManager?.QueueLibraryScan();
+            if (_libraryManager != null)
+            {
+                using var coordinator = new FaserF.Jellyfin.Common.Library.DebouncedRefreshCoordinator(_libraryManager, logger: _logger);
+                coordinator.ReportChangedPath(job.TargetPath);
+                await coordinator.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {

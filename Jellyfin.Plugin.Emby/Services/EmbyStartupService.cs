@@ -216,13 +216,7 @@ public class EmbyStartupService : IHostedService
             }
 
             const string scriptTag = "<script src=\"/api/embyPlugin/Script\" defer></script>";
-            var html = File.ReadAllText(indexFile);
-            if (!html.Contains("/api/embyPlugin/Script", StringComparison.OrdinalIgnoreCase))
-            {
-                var updated = html.Replace("</body>", $"{scriptTag}</body>", StringComparison.OrdinalIgnoreCase);
-                File.WriteAllText(indexFile, updated);
-                _logger.LogInformation("Injected Emby Federation client script into Jellyfin index.html");
-            }
+            FaserF.Jellyfin.Common.Web.WebIndexInjector.EnsureInjected(indexFile, "/api/embyPlugin/Script", scriptTag, _logger);
         }
         catch (Exception ex)
         {
