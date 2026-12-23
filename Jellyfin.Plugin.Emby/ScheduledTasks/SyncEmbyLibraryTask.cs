@@ -185,7 +185,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
         {
             SyncLock.Release();
         }
-    }_REPLACE
+    }
 
     public static async Task<int> PerformSyncAsync(
         EmbyApiClient client,
