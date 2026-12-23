@@ -558,19 +558,9 @@ public class EmbyPluginController : ControllerBase
                 match.EmbyWebUrl);
 
             var config = Config;
-            if (!string.IsNullOrWhiteSpace(requestId) && !string.IsNullOrWhiteSpace(config.SeerrUrl) && !string.IsNullOrWhiteSpace(config.SeerrApiKey))
+            if (!string.IsNullOrWhiteSpace(requestId))
             {
-                try
-                {
-                    var delUrl = $"{config.SeerrUrl.TrimEnd('/')}/api/v1/request/{Uri.EscapeDataString(requestId)}";
-                    using var delReq = new HttpRequestMessage(HttpMethod.Delete, delUrl);
-                    delReq.Headers.TryAddWithoutValidation("X-Api-Key", config.SeerrApiKey.Trim());
-                    await client.HttpClient.SendAsync(delReq, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Could not cancel Seerr request {RequestId}", requestId);
-                }
+                await SeerrClientHelper.CancelRequestAsync(client.HttpClient, config.SeerrUrl, config.SeerrApiKey, requestId, _logger, cancellationToken).ConfigureAwait(false);
             }
 
             await CleanupArrEntryIfConfiguredAsync(client.HttpClient, config, mediaType, tmdbId, tvdbId, cancellationToken).ConfigureAwait(false);
@@ -825,39 +815,9 @@ public class EmbyPluginController : ControllerBase
         }
 
         using var client = CreateClient();
-        var seerrOk = false;
-        var seerrDetails = string.Empty;
-
-        try
-        {
-            var sUrl = $"{request.SeerrUrl.Trim().TrimEnd('/')}/api/v1/status";
-            using var sReq = new HttpRequestMessage(HttpMethod.Get, sUrl);
-            if (!string.IsNullOrWhiteSpace(request.SeerrApiKey))
-            {
-                sReq.Headers.TryAddWithoutValidation("X-Api-Key", request.SeerrApiKey.Trim());
-            }
-            using var sResp = await client.HttpClient.SendAsync(sReq, cancellationToken).ConfigureAwait(false);
-            if (sResp.IsSuccessStatusCode)
-            {
-                seerrOk = true;
-                var json = await sResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(json);
-                var version = doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() : "online";
-                seerrDetails = $"Connected (v{version})";
-            }
-            else if (sResp.StatusCode == System.Net.HttpStatusCode.Unauthorized || sResp.StatusCode == System.Net.HttpStatusCode.Forbidden)
-            {
-                seerrDetails = $"Unauthorized (HTTP {(int)sResp.StatusCode}) - Check API Key";
-            }
-            else
-            {
-                seerrDetails = $"HTTP {(int)sResp.StatusCode}";
-            }
-        }
-        catch (Exception ex)
-        {
-            seerrDetails = $"Unreachable: {ex.Message}";
-        }
+        var seerrCheck = await SeerrClientHelper.TestConnectionAsync(client.HttpClient, request.SeerrUrl, request.SeerrApiKey, cancellationToken).ConfigureAwait(false);
+        var seerrOk = seerrCheck.Ok;
+        var seerrDetails = seerrCheck.Details;
 
         string? sonarrDetails = null;
         if (!string.IsNullOrWhiteSpace(request.SonarrUrl))
@@ -903,6 +863,9 @@ public class EmbyPluginController : ControllerBase
         {
             ok = seerrOk,
             seerr = seerrDetails,
+            authenticated = seerrCheck.Authenticated,
+            jellyfinTarget = seerrCheck.JellyfinTarget,
+            warning = seerrCheck.Warning,
             sonarr = sonarrDetails,
             radarr = radarrDetails
         });

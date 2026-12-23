@@ -21,7 +21,6 @@ namespace Jellyfin.Plugin.Emby.ScheduledTasks;
 
 public class SyncEmbyLibraryTask : IScheduledTask
 {
-    private static DateTimeOffset _lastSeerrAvailabilitySyncUtc = DateTimeOffset.MinValue;
     private static readonly SemaphoreSlim SyncLock = new(1, 1);
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILibraryManager _libraryManager;
@@ -801,89 +800,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public static string FormatEpisodeNfo(EmbyItemDto item, IReadOnlySet<string>? repeatingBoilerplates = null) =>
         EmbyNfoFormatter.FormatEpisodeNfo(item, repeatingBoilerplates);
 
-    private static async Task TriggerSeerrScanAsync(HttpClient http, PluginConfiguration config, ILogger logger, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(config.SeerrUrl) || string.IsNullOrWhiteSpace(config.SeerrApiKey))
-        {
-            return;
-        }
-
-        try
-        {
-            var seerrBase = config.SeerrUrl.TrimEnd('/');
-            var apiKey = config.SeerrApiKey.Trim();
-            var enabledNewLibs = false;
-
-            using (var syncLibsReq = new HttpRequestMessage(HttpMethod.Post, $"{seerrBase}/api/v1/settings/jellyfin/library/sync"))
-            {
-                syncLibsReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-                using var syncResp = await http.SendAsync(syncLibsReq, cancellationToken).ConfigureAwait(false);
-                if (syncResp.IsSuccessStatusCode)
-                {
-                    var libsJson = await syncResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    using var doc = System.Text.Json.JsonDocument.Parse(libsJson);
-                    var desiredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)",
-                        !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)",
-                        "Filme",
-                        "Serien",
-                        "Dexter",
-                        "AnimeKai"
-                    };
-                    foreach (var p in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
-                    {
-                        desiredNames.Add(p.GetEffectiveMoviesLibraryName());
-                        desiredNames.Add(p.GetEffectiveSeriesLibraryName());
-                    }
-
-                    if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
-                    {
-                        foreach (var lib in doc.RootElement.EnumerateArray())
-                        {
-                            var id = lib.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
-                            var name = lib.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
-                            var isEnabled = lib.TryGetProperty("enabled", out var enEl) && enEl.ValueKind == System.Text.Json.JsonValueKind.True;
-                            if (!string.IsNullOrWhiteSpace(id) && !isEnabled && !string.IsNullOrWhiteSpace(name) && desiredNames.Contains(name))
-                            {
-                                using var enableReq = new HttpRequestMessage(HttpMethod.Put, $"{seerrBase}/api/v1/settings/jellyfin/library/{Uri.EscapeDataString(id)}")
-                                {
-                                    Content = new StringContent("{\"enabled\":true}", Encoding.UTF8, "application/json")
-                                };
-                                enableReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-                                using var enableResp = await http.SendAsync(enableReq, cancellationToken).ConfigureAwait(false);
-                                if (enableResp.IsSuccessStatusCode)
-                                {
-                                    enabledNewLibs = true;
-                                    logger.LogInformation("Enabled Jellyfin library '{Name}' in Seerr", name);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            var jobName = enabledNewLibs ? "jellyfin-full-scan" : "jellyfin-recently-added-scan";
-            var url = $"{seerrBase}/api/v1/settings/jobs/{jobName}/run";
-            using var req = new HttpRequestMessage(HttpMethod.Post, url);
-            req.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-            using var resp = await http.SendAsync(req, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Triggered Seerr {Job} (HTTP {Status})", jobName, (int)resp.StatusCode);
-
-            if ((DateTimeOffset.UtcNow - _lastSeerrAvailabilitySyncUtc) >= TimeSpan.FromMinutes(15))
-            {
-                _lastSeerrAvailabilitySyncUtc = DateTimeOffset.UtcNow;
-                using var availReq = new HttpRequestMessage(HttpMethod.Post, $"{seerrBase}/api/v1/settings/jobs/availability-sync/run");
-                availReq.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-                using var availResp = await http.SendAsync(availReq, cancellationToken).ConfigureAwait(false);
-                logger.LogInformation("Triggered Seerr availability-sync (HTTP {Status})", (int)availResp.StatusCode);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogDebug(ex, "Could not trigger Seerr scan after Emby sync");
-        }
-    }
+    private static Task TriggerSeerrScanAsync(HttpClient http, PluginConfiguration config, ILogger logger, CancellationToken cancellationToken) =>
+        SeerrClientHelper.TriggerLibrarySyncAndScanAsync(http, config, logger, cancellationToken);
 
     private static HashSet<string> LoadIgnoredIdentifiers(string rootDir, PluginConfiguration config)
     {
