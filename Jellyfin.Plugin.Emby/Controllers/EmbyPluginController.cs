@@ -649,6 +649,8 @@ public class EmbyPluginController : ControllerBase
 
     [HttpGet("stream/{embyItemId}")]
     [HttpGet("stream/{embyItemId}/{filename}")]
+    [HttpHead("stream/{embyItemId}")]
+    [HttpHead("stream/{embyItemId}/{filename}")]
     [AllowAnonymous]
     public async Task<ActionResult> StreamEmbyItem(
         [FromRoute] string embyItemId,
