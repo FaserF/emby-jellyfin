@@ -106,6 +106,9 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string RadarrApiKey { get; set; }
     public string ExcludedTmdbIds { get; set; }
     public string ExcludedSeriesTitles { get; set; } = string.Empty;
+    public string ExcludedMovieTitles { get; set; } = string.Empty;
+    public bool ExcludeMakingOfAndBts { get; set; }
+    public bool EnableTmdbPosterFallback { get; set; } = true;
     public List<SeerrQualityProfile> QualityProfiles { get; set; } = new()
     {
         new SeerrQualityProfile { Name = "Anime (DE/EN + Full Series)", Category = "Anime", CutoffQuality = "1080p", PreferredLanguages = "de,en,ja" },

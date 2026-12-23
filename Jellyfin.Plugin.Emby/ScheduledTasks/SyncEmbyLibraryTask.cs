@@ -87,7 +87,6 @@ public class SyncEmbyLibraryTask : IScheduledTask
         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
         var profiles = _coordinator?.GetOrderedProfiles() ?? Array.Empty<EmbyServerProfile>();
         var changes = 0;
-        var hadPartialFetch = false;
         var changedProfiles = new System.Collections.Concurrent.ConcurrentBag<EmbyServerProfile>();
         if (profiles.Count > 0)
         {
@@ -237,6 +236,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
         var ignored = LoadIgnoredIdentifiers(rootDir, config);
         var changes = 0;
+        var hadPartialFetch = false;
         var minDate = !isManual && config.EnableIncrementalSync && !hasEmptyTarget ? lastSync : null;
         var isFullDownload = config.GetEffectiveSyncMode(profile) == EmbySyncMode.FullDownload;
 
@@ -265,7 +265,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             foreach (var m in movies)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(m.Id) || IsIgnored(m, ignored) || !m.IsPlayableRemoteItem() || (profile != null && !profile.MatchesYearFilter(m.ProductionYear)))
+                if (string.IsNullOrWhiteSpace(m.Id) || IsIgnored(m, ignored) || MediaExclusionFilter.IsExcluded(m.Name, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear) || !m.IsPlayableRemoteItem() || (profile != null && !profile.MatchesYearFilter(m.ProductionYear)))
                 {
                     continue;
                 }
@@ -413,7 +413,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 episodesBySeriesId.TryGetValue(s.Id ?? string.Empty, out var sEpisodes);
-                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || IsExcludedSeriesTitle(s.Name, config.ExcludedSeriesTitles) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && (!profile.MatchesSeriesYearFilter(s, sEpisodes) || !profile.MatchesSeriesPolicy(s, sEpisodes))))
+                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || MediaExclusionFilter.IsExcluded(s.Name, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, s.ProductionYear) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && (!profile.MatchesSeriesYearFilter(s, sEpisodes) || !profile.MatchesSeriesPolicy(s, sEpisodes))))
                 {
                     if (!string.IsNullOrWhiteSpace(s.Id))
                     {
@@ -607,7 +607,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
 
                 // Prio 2: Emby stream pointer or full download
-                var epStem = Path.Combine(seasonDir, $"S{seasonNum:D2}E{epNum:D2} - {SanitizeFileName(ep.Name)} [EmbyEpisode-{ep.Id}]");
+                var epStem = Path.Combine(seasonDir, $"S{seasonNum:D2}E{epNum:D2} - {SanitizeFileName(System.Text.RegularExpressions.Regex.Replace(ep.Name ?? string.Empty, @"^[sS]d{1,2}[eE]d{1,4}s*[-:]s*", string.Empty))} [EmbyEpisode-{ep.Id}]");
                 var epStrm = $"{epStem}.strm";
                 if (isFullDownload && transferService != null && profile != null)
                 {
