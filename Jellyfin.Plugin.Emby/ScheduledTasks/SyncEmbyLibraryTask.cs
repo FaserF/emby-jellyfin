@@ -81,9 +81,6 @@ public class SyncEmbyLibraryTask : IScheduledTask
         if (!await SyncLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) { _logger.LogInformation("Emby Federation sync already running; skipping overlapping execution."); return; }
         try
         {
-        if (!await SyncLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) { _logger.LogInformation("Emby Federation sync already running; skipping overlapping execution."); return; }
-        try
-        {
         progress.Report(5);
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         if (!config.EnableLibraryFederation)
