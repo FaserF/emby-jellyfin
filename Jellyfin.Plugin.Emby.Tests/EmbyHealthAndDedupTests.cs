@@ -1,0 +1,176 @@
+using System.Net;
+using System.Net.Http;
+using FluentAssertions;
+using Jellyfin.Plugin.Emby.Common;
+using Jellyfin.Plugin.Emby.Configuration;
+using Jellyfin.Plugin.Emby.Models;
+using Jellyfin.Plugin.Emby.ScheduledTasks;
+using Jellyfin.Plugin.Emby.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.Emby.Tests;
+
+public sealed class EmbyHealthAndDedupTests
+{
+    [Theory]
+    [InlineData("Bluey (2018)", 2018, "Bluey (2018) [tvdbid-353546] [EmbySeries-1]")]
+    [InlineData("Dark Matter (2024)", 2024, "Dark Matter (2024) [tvdbid-353546] [EmbySeries-1]")]
+    [InlineData("INVINCIBLE (2021) (2021)", 2021, "INVINCIBLE (2021) [tvdbid-353546] [EmbySeries-1]")]
+    public void BuildSeriesFolderName_ShouldNotDuplicateYearSuffix(string name, int year, string expected)
+    {
+        var dto = new EmbyItemDto
+        {
+            Id = "1",
+            Name = name,
+            ProductionYear = year,
+            ProviderIds = new Dictionary<string, string> { ["Tvdb"] = "353546" }
+        };
+
+        SyncEmbyLibraryTask.BuildSeriesFolderName(dto).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ScoreDirectoryNfo_ShouldRankDualAudioOverEnOverUnd()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"emby_score_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var dualDir = Path.Combine(tmp, "dual");
+            var enDir = Path.Combine(tmp, "en");
+            var undDir = Path.Combine(tmp, "und");
+            Directory.CreateDirectory(dualDir);
+            Directory.CreateDirectory(enDir);
+            Directory.CreateDirectory(undDir);
+
+            File.WriteAllText(Path.Combine(dualDir, "ep.nfo"),
+                "<episodedetails><fileinfo><streamdetails><audio><language>deu</language></audio><audio><language>eng</language></audio><video><height>1080</height></video></streamdetails></fileinfo></episodedetails>");
+            File.WriteAllText(Path.Combine(enDir, "ep.nfo"),
+                "<episodedetails><fileinfo><streamdetails><audio><language>eng</language></audio><video><height>1080</height></video></streamdetails></fileinfo></episodedetails>");
+            File.WriteAllText(Path.Combine(undDir, "ep.nfo"),
+                "<episodedetails><fileinfo><streamdetails><audio><language>und</language></audio><video><height>1080</height></video></streamdetails></fileinfo></episodedetails>");
+
+            var dualScore = CrossSourceDeduplicator.ScoreDirectoryNfo(dualDir);
+            var enScore = CrossSourceDeduplicator.ScoreDirectoryNfo(enDir);
+            var undScore = CrossSourceDeduplicator.ScoreDirectoryNfo(undDir);
+
+            dualScore.Should().BeGreaterThan(enScore);
+            enScore.Should().BeGreaterThan(undScore);
+            undScore.Should().Be(30); // resolution only, no language bonus for 'und'
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RedactSecrets_ShouldMaskApiKeyAndToken()
+    {
+        var raw = "https://example.invalid/Videos/abc/stream?static=true&api_key=SECRET123&token=TOK456";
+        var redacted = EmbyStreamHealthService.RedactSecrets(raw);
+
+        redacted.Should().NotContain("SECRET123");
+        redacted.Should().NotContain("TOK456");
+        redacted.Should().Contain("[REDACTED]");
+    }
+
+    [Fact]
+    public void IsSignedUrlExpired_ShouldDetectExpiredAndValidUrls()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1800000000);
+        EmbyStreamHealthService.IsSignedUrlExpired($"https://example.invalid/img.webp?exp={now.ToUnixTimeSeconds() - 10}&sig=x", now).Should().BeTrue();
+        EmbyStreamHealthService.IsSignedUrlExpired($"https://example.invalid/img.webp?exp={now.ToUnixTimeSeconds() + 3600}&sig=x", now).Should().BeFalse();
+        EmbyStreamHealthService.IsSignedUrlExpired("https://example.invalid/img.webp", now).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PruneDeadStrmsAsync_ShouldRemove404SeriesAndKeep200Series()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"emby_health_{Guid.NewGuid():N}");
+        var deadDir = Path.Combine(tmp, "profiles", "p1", "tv", "Dead Show (2025)", "Season 01");
+        var liveDir = Path.Combine(tmp, "profiles", "p1", "tv", "Live Show (2025)", "Season 01");
+        Directory.CreateDirectory(deadDir);
+        Directory.CreateDirectory(liveDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(deadDir, "S01E01.strm"), "https://upstream.invalid/Videos/dead1/stream?static=true&api_key=k");
+            File.WriteAllText(Path.Combine(deadDir, "S01E01.nfo"), "<episodedetails/>");
+            File.WriteAllText(Path.Combine(deadDir, "S01E02.strm"), "https://upstream.invalid/Videos/dead2/stream?static=true&api_key=k");
+            File.WriteAllText(Path.Combine(deadDir, "S01E02.nfo"), "<episodedetails/>");
+
+            File.WriteAllText(Path.Combine(liveDir, "S01E01.strm"), "https://upstream.invalid/Videos/live1/stream?static=true&api_key=k");
+            File.WriteAllText(Path.Combine(liveDir, "S01E01.nfo"), "<episodedetails/>");
+
+            using var http = new HttpClient(new StubHandler(req =>
+            {
+                var path = req.RequestUri?.AbsolutePath ?? string.Empty;
+                return path.Contains("dead", StringComparison.OrdinalIgnoreCase)
+                    ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                    : new HttpResponseMessage(HttpStatusCode.OK);
+            }));
+
+            var config = new PluginConfiguration { StrmLibraryPath = tmp };
+            var summary = await EmbyStreamHealthService.PruneDeadStrmsAsync(http, config, NullLogger.Instance, CancellationToken.None, maxConcurrency: 2);
+
+            summary.RemovedDead.Should().Be(2);
+            summary.RemovedEmptyDirs.Should().Be(1);
+            Directory.Exists(Path.Combine(tmp, "profiles", "p1", "tv", "Dead Show (2025)")).Should().BeFalse();
+            File.Exists(Path.Combine(liveDir, "S01E01.strm")).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PruneDeadStrmsAsync_ShouldSkipSelfProxyUrls()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"emby_selfproxy_{Guid.NewGuid():N}");
+        var siloDir = Path.Combine(tmp, "profiles", "silo", "movies", "Some Movie (2025)");
+        Directory.CreateDirectory(siloDir);
+        try
+        {
+            var strmPath = Path.Combine(siloDir, "Some Movie (2025).strm");
+            File.WriteAllText(strmPath, "https://self.invalid/api/embyPlugin/stream/movie-tmdb-123/stream.mkv?profileId=silo");
+
+            var called = false;
+            using var http = new HttpClient(new StubHandler(_ =>
+            {
+                called = true;
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+
+            var config = new PluginConfiguration { StrmLibraryPath = tmp, PublicServerUrl = "https://self.invalid" };
+            var summary = await EmbyStreamHealthService.PruneDeadStrmsAsync(http, config, NullLogger.Instance, CancellationToken.None);
+
+            called.Should().BeFalse();
+            summary.RemovedDead.Should().Be(0);
+            summary.SkippedTransient.Should().Be(1);
+            File.Exists(strmPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ExtractIdentityKeys_ShouldNotEmitDashPrefixForTvSeries()
+    {
+        var spinoffKeys = CrossSourceDeduplicator.ExtractIdentityKeys("Rick and Morty - The Anime (2024) [tvdbid-420279]", isMovie: false);
+        var parentKeys = CrossSourceDeduplicator.ExtractIdentityKeys("Rick and Morty (2013) [tvdbid-275274]", isMovie: false);
+
+        spinoffKeys.Should().Contain("tvdb:420279");
+        spinoffKeys.Should().NotContain("title:rick and morty");
+        parentKeys.Should().Contain("tvdb:275274");
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(handler(request));
+    }
+}

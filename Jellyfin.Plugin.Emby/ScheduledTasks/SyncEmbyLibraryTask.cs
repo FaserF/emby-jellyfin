@@ -120,6 +120,12 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
             changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
         }
+        var health = await EmbyStreamHealthService.PruneDeadStrmsAsync(
+            client.HttpClient,
+            config,
+            _logger,
+            cancellationToken).ConfigureAwait(false);
+        changes += health.RemovedDead + health.RemovedEmptyDirs;
         var streamUpdates = changes > 0
             ? await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
                 _libraryManager,
@@ -295,28 +301,16 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     }
                 }
 
-                if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), FormatMovieNfo(m, baseUrl, serverId, remoteBadge, repeatingMoviePlots), logger))
+                var movieNfoContent = FormatMovieNfo(m, baseUrl, serverId, remoteBadge, repeatingMoviePlots);
+                if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), movieNfoContent, logger))
                 {
                     changes++;
                 }
 
-                var legacyMovieNfo = Path.Combine(embyMovieDir, "movie.nfo");
-                if (File.Exists(legacyMovieNfo))
+                // Also emit canonical movie.nfo so Jellyfin always resolves <title> instead of raw [tmdbid-...]/[EmbyMovie-...] filenames.
+                if (WriteIfChanged(Path.Combine(embyMovieDir, "movie.nfo"), movieNfoContent, logger))
                 {
-                    try
-                    {
-                        var legacyText = File.ReadAllText(legacyMovieNfo);
-                        if (EmbyNfoFormatter.IsPlaceholderOverview(legacyText) ||
-                            EmbyNfoFormatter.IsSceneReleaseTitle(m.Name))
-                        {
-                            File.Delete(legacyMovieNfo);
-                            changes++;
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // Ignore transient lock
-                    }
+                    changes++;
                 }
             }
 
@@ -403,7 +397,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 episodesBySeriesId.TryGetValue(s.Id ?? string.Empty, out var sEpisodes);
-                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && (!profile.MatchesSeriesYearFilter(s, sEpisodes) || !profile.MatchesSeriesPolicy(s, sEpisodes))))
+                if (string.IsNullOrWhiteSpace(s.Id) || IsIgnored(s, ignored) || IsExcludedSeriesTitle(s.Name, config.ExcludedSeriesTitles) || !s.IsPlayableRemoteItem() || sEpisodes == null || sEpisodes.Count == 0 || (profile != null && (!profile.MatchesSeriesYearFilter(s, sEpisodes) || !profile.MatchesSeriesPolicy(s, sEpisodes))))
                 {
                     if (!string.IsNullOrWhiteSpace(s.Id))
                     {
@@ -667,7 +661,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public static string BuildMovieFolderName(EmbyItemDto m)
     {
         var baseName = SanitizeFileName(EmbyNfoFormatter.CleanTitle(m.Name, m.ProductionYear));
-        var yearPart = m.ProductionYear.HasValue ? $" ({m.ProductionYear.Value})" : string.Empty;
+        baseName = CrossSourceDeduplicator.StripTrailingYears(baseName, out var existingYear);
+        var effectiveYear = m.ProductionYear?.ToString() ?? existingYear;
+        var yearPart = !string.IsNullOrWhiteSpace(effectiveYear) ? $" ({effectiveYear})" : string.Empty;
         var tmdb = m.GetProviderId("Tmdb");
         var imdb = m.GetProviderId("Imdb");
         var idTag = !string.IsNullOrWhiteSpace(tmdb)
@@ -681,7 +677,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public static string BuildSeriesFolderName(EmbyItemDto s)
     {
         var baseName = SanitizeFileName(EmbyNfoFormatter.CleanTitle(s.Name, s.ProductionYear));
-        var yearPart = s.ProductionYear.HasValue ? $" ({s.ProductionYear.Value})" : string.Empty;
+        baseName = CrossSourceDeduplicator.StripTrailingYears(baseName, out var existingYear);
+        var effectiveYear = s.ProductionYear?.ToString() ?? existingYear;
+        var yearPart = !string.IsNullOrWhiteSpace(effectiveYear) ? $" ({effectiveYear})" : string.Empty;
         var tvdb = s.GetProviderId("Tvdb");
         var tmdb = s.GetProviderId("Tmdb");
         var idTag = !string.IsNullOrWhiteSpace(tvdb)
@@ -909,6 +907,33 @@ public class SyncEmbyLibraryTask : IScheduledTask
         }
 
         return ignored;
+    }
+
+    private static bool IsExcludedSeriesTitle(string? title, string? excludedCsv)
+    {
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(excludedCsv))
+        {
+            return false;
+        }
+
+        var normTitle = LocalLibraryMatcher.NormalizeTitle(title);
+        if (string.IsNullOrWhiteSpace(normTitle))
+        {
+            return false;
+        }
+
+        foreach (var raw in excludedCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var normEntry = LocalLibraryMatcher.NormalizeTitle(raw);
+            if (!string.IsNullOrWhiteSpace(normEntry) &&
+                (normTitle.Equals(normEntry, StringComparison.OrdinalIgnoreCase) ||
+                 normTitle.Contains(normEntry, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsIgnored(EmbyItemDto item, HashSet<string> ignored)

@@ -218,4 +218,109 @@ public class CrossSourceDeduplicatorTests : IDisposable
             Directory.Delete(temp, recursive: true);
         }
     }
+
+    [Fact]
+    public void DeduplicateSeries_SameTierDuplicates_ConsolidatesIntoLargerSeriesKeepingS01E01()
+    {
+        var embyRoot = Path.Combine(_tempRoot, "same_tier_emby");
+        var tvDir = Path.Combine(embyRoot, "profiles", "blessed-media", "tv");
+
+        // Folder 1: 11 episodes, missing S01E01 (alphabetically earlier folder name!)
+        var partial = Path.Combine(tvDir, "Smoking Behind the Supermarket with You (2026) [tvdbid-465973] [EmbySeries-100]");
+        // Folder 2: 24 episodes, includes S01E01 (plus matches same title)
+        var full = Path.Combine(tvDir, "Smoking Behind the Supermarket with You (2026) [tvdbid-483430] [EmbySeries-200]");
+
+        Directory.CreateDirectory(Path.Combine(partial, "Season 01"));
+        Directory.CreateDirectory(Path.Combine(full, "Season 01"));
+
+        for (var ep = 2; ep <= 12; ep++)
+        {
+            File.WriteAllText(Path.Combine(partial, "Season 01", $"S01E{ep:D2} - Partial.strm"), $"https://blessed/p/{ep}");
+        }
+        for (var ep = 1; ep <= 24; ep++)
+        {
+            File.WriteAllText(Path.Combine(full, "Season 01", $"S01E{ep:D2} - Full.strm"), $"https://blessed/f/{ep}");
+        }
+
+        var config = new PluginConfiguration
+        {
+            StrmLibraryPath = embyRoot,
+            StreamHubRootPath = string.Empty,
+            DedupPriorityMode = "QualityLanguageFirst"
+        };
+        var profiles = new List<EmbyServerProfile>
+        {
+            new() { Id = "blessed-media", Name = "Blessed Media", Priority = 20, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true }
+        };
+
+        var summary = CrossSourceDeduplicator.Run(config, profiles, Array.Empty<string>(), Array.Empty<string>());
+
+        summary.RemovedEpisodes.Should().Be(11);
+        summary.RemovedEmptyDirs.Should().Be(1);
+        Directory.Exists(partial).Should().BeFalse();
+        Directory.Exists(full).Should().BeTrue();
+        File.Exists(Path.Combine(full, "Season 01", "S01E01 - Full.strm")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void DeduplicateSeries_EmptyHigherPriorityFolder_RemovedAndLowerPriorityKept()
+    {
+        var embyRoot = Path.Combine(_tempRoot, "empty_prio_emby");
+        var emptyVikings = Path.Combine(embyRoot, "tv", "Vikings (2013) [tvdbid-260449] [EmbySeries-1]");
+        var siloVikings = Path.Combine(embyRoot, "profiles", "silo", "tv", "Vikings (2013) [tvdbid-260449] [EmbySeries-2]");
+
+        Directory.CreateDirectory(Path.Combine(emptyVikings, "Season 01"));
+        Directory.CreateDirectory(Path.Combine(siloVikings, "Season 01"));
+        File.WriteAllText(Path.Combine(siloVikings, "Season 01", "S01E01.strm"), "https://silo/vikings/e1");
+
+        var config = new PluginConfiguration
+        {
+            StrmLibraryPath = embyRoot,
+            StreamHubRootPath = string.Empty,
+            DedupPriorityMode = "QualityLanguageFirst"
+        };
+        var profiles = new List<EmbyServerProfile>
+        {
+            new() { Id = "primary-emby", Name = "Primary Emby", Priority = 10, LibraryMode = ProfileLibraryMode.Shared, Enabled = true, EnableLibraryFederation = true },
+            new() { Id = "silo", Name = "Silo", Priority = 30, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true }
+        };
+
+        var summary = CrossSourceDeduplicator.Run(config, profiles, Array.Empty<string>(), Array.Empty<string>());
+
+        summary.RemovedEmptyDirs.Should().Be(1);
+        Directory.Exists(emptyVikings).Should().BeFalse();
+        Directory.Exists(siloVikings).Should().BeTrue();
+        File.Exists(Path.Combine(siloVikings, "Season 01", "S01E01.strm")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void EmbyNfoFormatter_WritesThumbAndFanartUrlsWithoutLocalDownloads()
+    {
+        var siloMovie = new Jellyfin.Plugin.Emby.Models.EmbyItemDto
+        {
+            Id = "movie-123",
+            Name = "Test Movie",
+            Type = "Movie",
+            RemotePrimaryImageUrl = "https://img.example/poster.jpg",
+            RemoteBackdropImageUrl = "https://img.example/backdrop.jpg"
+        };
+
+        var movieNfo = EmbyNfoFormatter.FormatMovieNfo(siloMovie, "https://silo.example", "srv-1");
+        movieNfo.Should().Contain("<thumb aspect=\"poster\">https://img.example/poster.jpg</thumb>");
+        movieNfo.Should().Contain("<fanart>");
+        movieNfo.Should().Contain("<thumb>https://img.example/backdrop.jpg</thumb>");
+
+        var embySeries = new Jellyfin.Plugin.Emby.Models.EmbyItemDto
+        {
+            Id = "series-456",
+            Name = "Vikings",
+            Type = "Series",
+            ImageTags = new Dictionary<string, string> { ["Primary"] = "abc123" },
+            BackdropImageTags = new List<string> { "bg999" }
+        };
+
+        var seriesNfo = EmbyNfoFormatter.FormatSeriesNfo(embySeries, "https://emby.example", "srv-2");
+        seriesNfo.Should().Contain("<thumb aspect=\"poster\">https://emby.example/Items/series-456/Images/Primary?tag=abc123</thumb>");
+        seriesNfo.Should().Contain("<thumb>https://emby.example/Items/series-456/Images/Backdrop/0?tag=bg999</thumb>");
+    }
 }

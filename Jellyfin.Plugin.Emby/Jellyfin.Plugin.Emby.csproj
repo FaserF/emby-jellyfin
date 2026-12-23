@@ -4,9 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Jellyfin.Plugin.Emby</RootNamespace>
     <AssemblyName>Jellyfin.Plugin.Emby</AssemblyName>
-    <Version>1.0.5.0</Version>
-    <AssemblyVersion>1.0.5.0</AssemblyVersion>
-    <FileVersion>1.0.5.0</FileVersion>
+    <Version>1.1.1.0</Version>
+    <AssemblyVersion>1.1.1.0</AssemblyVersion>
+    <FileVersion>1.1.1.0</FileVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -14,6 +14,10 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <JellyfinBinDir Condition="'$(JellyfinBinDir)' == ''">/jellyfin-bin</JellyfinBinDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Jellyfin.Plugin.Emby.Tests" />
+  </ItemGroup>
 
   <ItemGroup Condition="Exists('$(JellyfinBinDir)/MediaBrowser.Controller.dll')">
     <Reference Include="MediaBrowser.Common">

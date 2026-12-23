@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Configuration;
+using Jellyfin.Plugin.Emby.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -82,8 +83,10 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
         using var client = CreateClient();
         if (profile != null && profile.GetEffectiveServerType() == RemoteServerType.Silo)
         {
+            var now = DateTimeOffset.UtcNow;
             var siloItem = await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(siloItem?.RemotePrimaryImageUrl))
+            if (!string.IsNullOrWhiteSpace(siloItem?.RemotePrimaryImageUrl) &&
+                !EmbyStreamHealthService.IsSignedUrlExpired(siloItem.RemotePrimaryImageUrl, now))
             {
                 list.Add(new RemoteImageInfo
                 {
@@ -93,7 +96,9 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
                 });
             }
 
-            if (item is Movie or Series && !string.IsNullOrWhiteSpace(siloItem?.RemoteBackdropImageUrl))
+            if (item is Movie or Series &&
+                !string.IsNullOrWhiteSpace(siloItem?.RemoteBackdropImageUrl) &&
+                !EmbyStreamHealthService.IsSignedUrlExpired(siloItem.RemoteBackdropImageUrl, now))
             {
                 list.Add(new RemoteImageInfo
                 {

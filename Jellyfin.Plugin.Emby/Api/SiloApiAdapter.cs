@@ -349,6 +349,7 @@ internal sealed class SiloApiAdapter
         var allowedLangs = profile.GetAllowedAudioLanguagesSet();
         var excludedOrigLangs = profile.GetExcludedOriginalLanguagesSet();
         var excludedGenres = profile.GetExcludedGenresSet();
+        var filterLocalEpisodeSeries = Plugin.Instance?.Configuration?.FilterSiloLocalEpisodeSeries ?? true;
         var rawCatalogItems = new List<SiloCatalogItemDto>();
 
         foreach (var lib in libraries)
@@ -393,6 +394,16 @@ internal sealed class SiloApiAdapter
                 {
                     if (!string.IsNullOrWhiteSpace(searchTerm) &&
                         !item.Title.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (IsJunkReleaseTitle(item.Title))
+                    {
+                        continue;
+                    }
+
+                    if (filterLocalEpisodeSeries && IsSiloLocalEpisodeSeries(item))
                     {
                         continue;
                     }
@@ -513,11 +524,40 @@ internal sealed class SiloApiAdapter
         return results;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex JunkReleaseTitleRegex = new(
+        @"^(?:www[\s.]+[a-z0-9-]+[\s.]+(?:org|com|net|to|tv|cc|me|io|xyz)\s*[-–—]|https?://|\[(?:www\.|torrent|uindex|1337x|rarbg|yts))",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1));
+
+    internal static bool IsJunkReleaseTitle(string? title) =>
+        !string.IsNullOrWhiteSpace(title) && JunkReleaseTitleRegex.IsMatch(title.TrimStart());
+
+    internal static bool IsSiloLocalEpisodeSeries(SiloCatalogItemDto item)
+    {
+        if (!string.Equals(item.Type, "series", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(item.ContentId) ||
+            !item.ContentId.StartsWith("local-", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return string.IsNullOrWhiteSpace(item.TvdbId) && string.IsNullOrWhiteSpace(item.ImdbId);
+    }
+
     private static bool IsExcludedByLanguageOrGenre(
         SiloCatalogItemDto item,
         HashSet<string> excludedOrigLangs,
         HashSet<string> excludedGenres)
     {
+        if (IsJunkReleaseTitle(item.Title))
+        {
+            return true;
+        }
+
         if (excludedOrigLangs.Count > 0)
         {
             var origNorm = EmbyServerProfile.NormalizeLanguageCode(item.OriginalLanguage);

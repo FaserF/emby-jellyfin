@@ -9,6 +9,102 @@
     "imageUrl": "https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/Jellyfin.Plugin.Emby/thumb.png",
     "versions": [
       {
+        "version": "1.1.7.0",
+        "changelog": "- dedup: Keep exact-title same-tier consolidation while blocking TV dash-prefix spin-off collisions\n- dedup: Never merge TV series with conflicting tvdb/tmdb/imdb IDs or dash-separated spin-off subtitles",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.7.0/emby.zip",
+        "checksum": "c6ef41f0a9b7ff2ddd23f039e61ae230",
+        "timestamp": "2026-12-22T15:45:49Z"
+      },
+      {
+        "version": "1.1.7.0",
+        "changelog": "- dedup: Keep exact-title same-tier consolidation while blocking TV dash-prefix spin-off collisions\n- dedup: Never merge TV series with conflicting tvdb/tmdb/imdb IDs or dash-separated spin-off subtitles",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.7.0/emby.zip",
+        "checksum": "c6ef41f0a9b7ff2ddd23f039e61ae230",
+        "timestamp": "2026-12-22T15:45:49Z"
+      },
+      {
+        "version": "1.1.6.0",
+        "changelog": "- health: Skip self-proxy URLs (/api/embyPlugin/stream/) during direct upstream 404 health checks",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.6.0/emby.zip",
+        "checksum": "c49c05f20eec09310a4f9a2ab1e9dbab",
+        "timestamp": "2026-12-22T15:26:37Z"
+      },
+      {
+        "version": "1.1.6.0",
+        "changelog": "- health: Skip self-proxy URLs (/api/embyPlugin/stream/) during direct upstream 404 health checks",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.6.0/emby.zip",
+        "checksum": "c49c05f20eec09310a4f9a2ab1e9dbab",
+        "timestamp": "2026-12-22T15:26:37Z"
+      },
+      {
+        "version": "1.1.5.0",
+        "changelog": "Release 1.1.5.0",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.5.0/emby.zip",
+        "checksum": "421413308c8eef1d4f6c378af32cf31a",
+        "timestamp": "2026-12-22T15:13:08Z"
+      },
+      {
+        "version": "1.1.5.0",
+        "changelog": "Release 1.1.5.0",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.5.0/emby.zip",
+        "checksum": "421413308c8eef1d4f6c378af32cf31a",
+        "timestamp": "2026-12-22T15:13:08Z"
+      },
+      {
+        "version": "1.1.4.0",
+        "changelog": "- nfo,filter: Emit canonical movie.nfo and support ExcludedSeriesTitles blocklist",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.4.0/emby.zip",
+        "checksum": "84c0e9632a0716d3d9cc629334abd8b3",
+        "timestamp": "2026-12-21T17:44:43Z"
+      },
+      {
+        "version": "1.1.4.0",
+        "changelog": "- nfo,filter: Emit canonical movie.nfo and support ExcludedSeriesTitles blocklist",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.4.0/emby.zip",
+        "checksum": "84c0e9632a0716d3d9cc629334abd8b3",
+        "timestamp": "2026-12-21T17:44:43Z"
+      },
+      {
+        "version": "1.1.3.0",
+        "changelog": "- dedup,silo,nfo: Consolidate same-tier series, filter local-* episode stubs, emit artwork URLs\n- pages: Centralize GitHub Pages deployment on repo-template@v7",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.3.0/emby.zip",
+        "checksum": "17313b9c0ef295e3e4fa167f883b1cf4",
+        "timestamp": "2026-12-21T14:16:15Z"
+      },
+      {
+        "version": "1.1.3.0",
+        "changelog": "- dedup,silo,nfo: Consolidate same-tier series, filter local-* episode stubs, emit artwork URLs\n- pages: Centralize GitHub Pages deployment on repo-template@v7",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.3.0/emby.zip",
+        "checksum": "17313b9c0ef295e3e4fa167f883b1cf4",
+        "timestamp": "2026-12-21T14:16:15Z"
+      },
+      {
+        "version": "1.1.2.0",
+        "changelog": "- silo: Filter raw torrent-site release titles (e.g. www UIndex org)\n- emby: Bound MediaSource remote timeout to 3s and coalesce in-flight lookups\n- Sync local updates and template configs\n- renovate: Adopt shared Jellyfin 12 ABI preset\n- v5: Sync workflows, pages config, security links, and jellyfin-ui v5 assets",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.2.0/emby.zip",
+        "checksum": "ded1a825ad509bb098e2856a01282ab0",
+        "timestamp": "2026-12-21T11:58:40Z"
+      },
+      {
+        "version": "1.1.2.0",
+        "changelog": "- silo: Filter raw torrent-site release titles (e.g. www UIndex org)\n- emby: Bound MediaSource remote timeout to 3s and coalesce in-flight lookups\n- Sync local updates and template configs\n- renovate: Adopt shared Jellyfin 12 ABI preset\n- v5: Sync workflows, pages config, security links, and jellyfin-ui v5 assets",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.2.0/emby.zip",
+        "checksum": "ded1a825ad509bb098e2856a01282ab0",
+        "timestamp": "2026-12-21T11:58:40Z"
+      },
+      {
         "version": "1.1.0.0",
         "changelog": "- federation: Rename to Media Federation, sanitize NFO HTML, stealth pagination, ongoing year filter, Seerr sync & quality/lang priority\n- silo: Add Silo (/api/v2) media server support and library filtering (#32)\n- sync: Add optional per-profile MinReleaseYear and IncludeUnknownYear filter\n- nfo: Detect repeating boilerplate overviews automatically across sync batches\n- dedup: Add priority cross-source deduplicator, partial-series merge, and Seerr library auto-sync\n- federation: Add universal Emby/Jellyfin support, dedicated libraries, and remote-library parity\n- parity: Add StreamHub parity (media segments, arr bridge, migration, storage resolver, specials)\n- federation: Add multi-server profiles and resumable full-download transfer queue\n- virtual: Add virtual mode, channel/filter support, stream persistence, and STRM pruning\n- ui,security: Add Quick-Setup Wizard, interactive user mapping, diagnostics, and controller auth\n- streaming: Enrich media source names with video resolution and bitrate for Jellyfin version dropdown\n- stream: Handle offline remote servers (503) and 401 token refresh in StreamEmbyItem",
         "targetAbi": "10.10.0.0",

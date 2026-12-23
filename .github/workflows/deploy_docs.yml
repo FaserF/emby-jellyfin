@@ -5,6 +5,8 @@ on:
     branches: [main, master]
     paths:
       - "docs/**"
+      - "frontend/**"
+      - "custom_components/*/static/**"
       - ".pages.yml"
       - "README.md"
       - "CHANGELOG.md"
@@ -22,4 +24,4 @@ concurrency:
 
 jobs:
   deploy:
-    uses: FaserF/repo-template/.github/workflows/reusable-pages.yml@main
+    uses: FaserF/repo-template/.github/workflows/reusable-pages.yml@v8

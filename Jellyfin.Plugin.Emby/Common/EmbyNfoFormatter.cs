@@ -234,6 +234,7 @@ public static class EmbyNfoFormatter
             sb.AppendLine($"  <tag>Remote Source: {WebUtility.HtmlEncode(remoteBadgeName.Trim())}</tag>");
         }
         AppendCommonMetadataXml(sb, item, isSeries: false);
+        AppendArtworkUrlsXml(sb, item, baseUrl);
 
         var colName = !string.IsNullOrWhiteSpace(item.CollectionName)
             ? item.CollectionName
@@ -305,6 +306,7 @@ public static class EmbyNfoFormatter
             sb.AppendLine($"  <tag>Remote Source: {WebUtility.HtmlEncode(remoteBadgeName.Trim())}</tag>");
         }
         AppendCommonMetadataXml(sb, item, isSeries: true);
+        AppendArtworkUrlsXml(sb, item, baseUrl);
         sb.AppendLine("</tvshow>");
         return sb.ToString();
     }
@@ -451,6 +453,48 @@ public static class EmbyNfoFormatter
         if (isSeries && !string.IsNullOrWhiteSpace(item.Status))
         {
             sb.AppendLine($"  <status>{WebUtility.HtmlEncode(item.Status.Trim())}</status>");
+        }
+    }
+
+    private static void AppendArtworkUrlsXml(StringBuilder sb, EmbyItemDto item, string baseUrl)
+    {
+        var trimmedBase = (baseUrl ?? string.Empty).TrimEnd('/');
+        string? posterUrl = !string.IsNullOrWhiteSpace(item.RemotePrimaryImageUrl)
+            ? item.RemotePrimaryImageUrl.Trim()
+            : null;
+        if (posterUrl == null &&
+            !string.IsNullOrWhiteSpace(trimmedBase) &&
+            !string.IsNullOrWhiteSpace(item.Id) &&
+            item.ImageTags != null &&
+            item.ImageTags.TryGetValue("Primary", out var primaryTag) &&
+            !string.IsNullOrWhiteSpace(primaryTag))
+        {
+            posterUrl = $"{trimmedBase}/Items/{Uri.EscapeDataString(item.Id)}/Images/Primary?tag={Uri.EscapeDataString(primaryTag)}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(posterUrl))
+        {
+            sb.AppendLine($"  <thumb aspect=\"poster\">{WebUtility.HtmlEncode(posterUrl)}</thumb>");
+        }
+
+        string? backdropUrl = !string.IsNullOrWhiteSpace(item.RemoteBackdropImageUrl)
+            ? item.RemoteBackdropImageUrl.Trim()
+            : null;
+        if (backdropUrl == null &&
+            !string.IsNullOrWhiteSpace(trimmedBase) &&
+            !string.IsNullOrWhiteSpace(item.Id) &&
+            item.BackdropImageTags != null &&
+            item.BackdropImageTags.Count > 0 &&
+            !string.IsNullOrWhiteSpace(item.BackdropImageTags[0]))
+        {
+            backdropUrl = $"{trimmedBase}/Items/{Uri.EscapeDataString(item.Id)}/Images/Backdrop/0?tag={Uri.EscapeDataString(item.BackdropImageTags[0])}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(backdropUrl))
+        {
+            sb.AppendLine("  <fanart>");
+            sb.AppendLine($"    <thumb>{WebUtility.HtmlEncode(backdropUrl)}</thumb>");
+            sb.AppendLine("  </fanart>");
         }
     }
 

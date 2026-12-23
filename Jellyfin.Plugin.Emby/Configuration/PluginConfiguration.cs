@@ -80,6 +80,7 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public bool EnableLibraryFederation { get; set; }
     public bool EnableSmartCrossSourceDedup { get; set; }
     public string DedupPriorityMode { get; set; } = "QualityLanguageFirst";
+    public bool FilterSiloLocalEpisodeSeries { get; set; } = true;
     public string StreamHubRootPath { get; set; }
     public bool EnableMoviesFederation { get; set; }
     public bool EnableSeriesFederation { get; set; }
@@ -104,6 +105,7 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public string RadarrUrl { get; set; }
     public string RadarrApiKey { get; set; }
     public string ExcludedTmdbIds { get; set; }
+    public string ExcludedSeriesTitles { get; set; } = string.Empty;
     public List<SeerrQualityProfile> QualityProfiles { get; set; } = new()
     {
         new SeerrQualityProfile { Name = "Anime (DE/EN + Full Series)", Category = "Anime", CutoffQuality = "1080p", PreferredLanguages = "de,en,ja" },
@@ -265,6 +267,9 @@ public partial class PluginConfiguration : BasePluginConfiguration
 
         return "http://127.0.0.1:8096";
     }
+    public int InitialSyncDelaySeconds { get; set; } = 45;
+
+    public bool DeployLibraryArtworkOnStartup { get; set; } = true;
 }
 
 public class EmbyUserAccountEntry

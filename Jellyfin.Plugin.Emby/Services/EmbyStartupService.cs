@@ -331,47 +331,69 @@ public class EmbyStartupService : IHostedService
                 AttachPathsToMainLibraries(vfs, profileMoviesDir, profileTvDir, config);
             }
 
-            var targetMoviesName = !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)";
-            var targetSeriesName = !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)";
-            if (config.EnableMoviesFederation)
+            if (config.DeployLibraryArtworkOnStartup)
             {
-                EnsureLibraryArtwork(moviesDir, targetMoviesName, "movies");
-            }
-
-            if (config.EnableSeriesFederation)
-            {
-                EnsureLibraryArtwork(tvDir, targetSeriesName, "tv");
-            }
-
-            foreach (var profile in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
-            {
-                var (profileMoviesDir, profileTvDir) = profile.GetStorageDirectories(rootDir);
-                var mLib = profile.GetEffectiveMoviesLibraryName();
-                var sLib = profile.GetEffectiveSeriesLibraryName();
-                if (config.EnableMoviesFederation && !IsMainSharedLibraryName(mLib))
+                var ensuredArtwork = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var targetMoviesName = !string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)";
+                var targetSeriesName = !string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)";
+                if (config.EnableMoviesFederation && ensuredArtwork.Add($"{moviesDir}|{targetMoviesName}"))
                 {
-                    EnsureLibraryArtwork(profileMoviesDir, mLib, "movies");
+                    EnsureLibraryArtwork(moviesDir, targetMoviesName, "movies");
                 }
-                if (config.EnableSeriesFederation && !IsMainSharedLibraryName(sLib))
+
+                if (config.EnableSeriesFederation && ensuredArtwork.Add($"{tvDir}|{targetSeriesName}"))
                 {
-                    EnsureLibraryArtwork(profileTvDir, sLib, "tv");
+                    EnsureLibraryArtwork(tvDir, targetSeriesName, "tv");
+                }
+
+                foreach (var profile in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
+                {
+                    var (profileMoviesDir, profileTvDir) = profile.GetStorageDirectories(rootDir);
+                    var mLib = profile.GetEffectiveMoviesLibraryName();
+                    var sLib = profile.GetEffectiveSeriesLibraryName();
+                    if (config.EnableMoviesFederation && !IsMainSharedLibraryName(mLib) && ensuredArtwork.Add($"{profileMoviesDir}|{mLib}"))
+                    {
+                        EnsureLibraryArtwork(profileMoviesDir, mLib, "movies");
+                    }
+                    if (config.EnableSeriesFederation && !IsMainSharedLibraryName(sLib) && ensuredArtwork.Add($"{profileTvDir}|{sLib}"))
+                    {
+                        EnsureLibraryArtwork(profileTvDir, sLib, "tv");
+                    }
                 }
             }
 
             // Trigger initial background sync if credentials are configured
-            if (!string.IsNullOrWhiteSpace(config.GetNormalizedEmbyServerUrl()) || config.GetEffectiveServerProfiles().Count > 0)
+            var profiles = config.GetEffectiveServerProfiles();
+            var hasLegacyServer = !string.IsNullOrWhiteSpace(config.GetNormalizedEmbyServerUrl());
+            if (hasLegacyServer || profiles.Count > 0)
             {
+                var delaySeconds = Math.Clamp(config.InitialSyncDelaySeconds, 0, 600);
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(45)).ConfigureAwait(false);
+                        await Task.Delay(TimeSpan.FromSeconds(delaySeconds)).ConfigureAwait(false);
                         using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
-                        var changed = await SyncEmbyLibraryTask.PerformSyncAsync(client, config, _logger, null, CancellationToken.None, libraryManager: _libraryManager).ConfigureAwait(false);
-                        if (changed > 0)
+                        var changed = 0;
+                        var changedRoots = new List<string>();
+                        if (hasLegacyServer)
                         {
-                            var changedRoots = new[] { Path.Combine(rootDir, "movies"), Path.Combine(rootDir, "tv") };
-                            await SyncEmbyLibraryTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots).ConfigureAwait(false);
+                            changed += await SyncEmbyLibraryTask.PerformSyncAsync(client, config, _logger, null, CancellationToken.None, libraryManager: _libraryManager).ConfigureAwait(false);
+                            changedRoots.Add(Path.Combine(rootDir, "movies"));
+                            changedRoots.Add(Path.Combine(rootDir, "tv"));
+                        }
+
+                        foreach (var profile in profiles.Where(p => p.EnableLibraryFederation))
+                        {
+                            changed += await SyncEmbyLibraryTask.PerformSyncAsync(client, config, _logger, null, CancellationToken.None, libraryManager: _libraryManager, profile: profile).ConfigureAwait(false);
+                            var (pMovies, pTv) = profile.GetStorageDirectories(rootDir);
+                            changedRoots.Add(pMovies);
+                            changedRoots.Add(pTv);
+                        }
+
+                        if (changed > 0 && changedRoots.Count > 0)
+                        {
+                            await SyncEmbyLibraryTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()).ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)
