@@ -168,6 +168,34 @@ public sealed class EmbyHealthAndDedupTests
         parentKeys.Should().Contain("tvdb:275274");
     }
 
+
+    [Fact]
+    public void EmbyNfoFormatter_ShouldOmitExpiringSignedArtworkUrls()
+    {
+        var item = new EmbyItemDto { Id = "movie-tmdb-123", Name = "Signed Art Test", ProductionYear = 2025, RemotePrimaryImageUrl = "https://example.invalid/poster.webp?exp=1797912000&sig=abc123", RemoteBackdropImageUrl = "https://example.invalid/backdrop.jpg" };
+        var nfo = EmbyNfoFormatter.FormatMovieNfo(item, "https://example.invalid", "srv1");
+        nfo.Should().NotContain("exp=1797912000");
+        nfo.Should().Contain("https://example.invalid/backdrop.jpg");
+    }
+
+    [Fact]
+    public void StripExpiredArtworkFromNfos_ShouldRemoveSignedThumbAndEmptyFanart()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"emby_strip_{Guid.NewGuid():N}");
+        var dir = Path.Combine(tmp, "profiles", "silo", "movies", "Test Movie (2025)");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var nfoPath = Path.Combine(dir, "movie.nfo");
+            File.WriteAllText(nfoPath, "<movie>\n  <title>Test Movie</title>\n  <thumb aspect=\"poster\">https://example.invalid/poster.webp?exp=1797912000&amp;sig=abc</thumb>\n  <fanart>\n    <thumb>https://example.invalid/backdrop.webp?exp=1797912000&amp;sig=def</thumb>\n  </fanart>\n</movie>\n");
+            SyncEmbyLibraryTask.StripExpiredArtworkFromNfos(tmp, NullLogger.Instance).Should().Be(1);
+            var updated = File.ReadAllText(nfoPath);
+            updated.Should().NotContain("exp=");
+            updated.Should().NotContain("<fanart>");
+        }
+        finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true); }
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

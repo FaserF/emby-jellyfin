@@ -18,7 +18,7 @@ public static partial class CrossSourceDeduplicator
 
     public sealed record DedupSummary(int RemovedMovies, int RemovedEpisodes, int MergedEpisodes, int RemovedEmptyDirs);
 
-    public sealed record SourceTier(string Name, int Priority, string MoviesDir, string TvDir, bool IsReadOnly);
+    public sealed record SourceTier(string Name, int Priority, string MoviesDir, string TvDir, bool IsReadOnly, bool AllowGapFillMerge = false);
 
     public static DedupSummary Run(
         PluginConfiguration config,
@@ -76,7 +76,7 @@ public static partial class CrossSourceDeduplicator
             var norm = tDir.Trim().TrimEnd('/', '\\');
             if (seenLocal.Add($"t:{norm}"))
             {
-                tiers.Add(new SourceTier($"Local-Tv-{idx++}", 0, string.Empty, tDir, IsReadOnly: true));
+                tiers.Add(new SourceTier($"Local-Tv-{idx++}", 0, string.Empty, tDir, IsReadOnly: true, AllowGapFillMerge: true));
             }
         }
 
@@ -160,6 +160,7 @@ public static partial class CrossSourceDeduplicator
 
                 var keys = ExtractIdentityKeys(dir, isMovie: true);
                 var score = ScoreDirectoryNfo(dir);
+                if (Path.GetFileName(dir).Contains("[tmdbid-", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(dir).Contains("[EmbyMovie-movie-tmdb-", StringComparison.OrdinalIgnoreCase)) score += 50;
                 (string Dir, SourceTier Tier, int Score)? existing = null;
                 foreach (var k in keys)
                 {
@@ -378,7 +379,7 @@ public static partial class CrossSourceDeduplicator
                             removedEps++;
                         }
                     }
-                    else if (!master.Tier.IsReadOnly)
+                    else if (!master.Tier.IsReadOnly || master.Tier.AllowGapFillMerge)
                     {
                         try
                         {

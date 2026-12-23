@@ -143,6 +143,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 _logger,
                 cancellationToken).ConfigureAwait(false)
             : 0;
+        changes += StripExpiredArtworkFromNfos(!string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby", _logger);
         if (changes > 0 || streamUpdates > 0)
         {
             var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
@@ -231,7 +232,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
         Directory.CreateDirectory(moviesDir);
         Directory.CreateDirectory(tvDir);
         var remoteBadge = profile?.GetEffectiveBadgeName();
-        var shouldCrossProfileDedupe = seenExternalIds != null && (profile == null || profile.LibraryMode == ProfileLibraryMode.Shared);
+        var shouldCrossProfileDedupe = seenExternalIds != null && (config.EnableSmartCrossSourceDedup || profile == null || profile.LibraryMode == ProfileLibraryMode.Shared);
 
         var ignored = LoadIgnoredIdentifiers(rootDir, config);
         var changes = 0;
@@ -1070,15 +1071,48 @@ public class SyncEmbyLibraryTask : IScheduledTask
         IEnumerable<string> targetPaths,
         CancellationToken cancellationToken = default)
     {
-        if (libraryManager == null || libraryManager.IsScanRunning)
-        {
-            return;
-        }
+        if (libraryManager == null) return;
+        if (libraryManager.IsScanRunning) { logger.LogInformation("Media Federation: Library scan already running; queueing follow-up ValidateMediaLibrary refresh."); try { await libraryManager.ValidateMediaLibrary(new Progress<double>(), cancellationToken).ConfigureAwait(false); } catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogDebug(ex, "Follow-up ValidateMediaLibrary refresh failed."); } return; }
 
         using var coordinator = new DebouncedRefreshCoordinator(libraryManager, libraryMonitor: null, directoryService, logger);
         coordinator.ReportChangedPaths(targetPaths);
         await coordinator.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    internal static int StripExpiredArtworkFromNfos(string rootDir, ILogger? logger = null)
+    {
+        var scanRoot = Path.Combine(rootDir, "profiles");
+        if (!Directory.Exists(scanRoot)) scanRoot = rootDir;
+        if (!Directory.Exists(scanRoot)) return 0;
+
+        var cleaned = 0;
+        var thumbRx = new Regex(@"^\s*<thumb[^>]*>[^<]*(?:\?exp=|&amp;exp=|&exp=|&amp;sig=|&sig=)[^<]*</thumb>\s*\r?\n?", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled);
+        var emptyFanartRx = new Regex(@"\s*<fanart>\s*</fanart>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        IEnumerable<string> nfos;
+        try { nfos = Directory.EnumerateFiles(scanRoot, "*.nfo", SearchOption.AllDirectories).ToList(); }
+        catch (IOException) { return 0; }
+
+        foreach (var nfo in nfos)
+        {
+            try
+            {
+                var content = File.ReadAllText(nfo);
+                if (!content.Contains("exp=", StringComparison.OrdinalIgnoreCase) && !content.Contains("sig=", StringComparison.OrdinalIgnoreCase)) continue;
+                var updated = emptyFanartRx.Replace(thumbRx.Replace(content, string.Empty), string.Empty);
+                if (!string.Equals(content, updated, StringComparison.Ordinal))
+                {
+                    File.WriteAllText(nfo, updated, new UTF8Encoding(false));
+                    cleaned++;
+                }
+            }
+            catch (IOException ex) { logger?.LogDebug(ex, "Could not strip expired artwork from {Nfo}", nfo); }
+        }
+
+        if (cleaned > 0) logger?.LogInformation("Media Federation: Stripped expired signed artwork URLs from {Count} NFO file(s).", cleaned);
+        return cleaned;
+    }
+
 
     private static bool TryMarkExternalId(HashSet<string> seen, string prefix, EmbyItemDto item, object? seenLock = null)
     {

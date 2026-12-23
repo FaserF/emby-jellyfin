@@ -197,7 +197,7 @@ public static partial class CrossSourceDeduplicator
         }
 
         var decoded = WebUtility.HtmlDecode(title);
-        var collapsed = decoded.Replace("'", string.Empty).Replace("\u2019", string.Empty);
+        var collapsed = decoded.Replace("'", string.Empty).Replace("\u2019", string.Empty).Replace("&", " ");
         return LocalLibraryMatcher.NormalizeTitle(collapsed);
     }
 

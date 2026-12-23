@@ -5,7 +5,7 @@ using Jellyfin.Plugin.Emby.Models;
 
 namespace Jellyfin.Plugin.Emby.Common;
 
-public static class EmbyNfoFormatter
+public static partial class EmbyNfoFormatter
 {
     private static readonly Regex SceneTagBoundaryRegex = new(
         @"(?:^|[\s._\-\[\(])(?:UNCUT|UNRATED|BOOTLEG|EXTENDED|REMASTERED|DIRECTORS[._\s]?CUT|GERMAN|ENGLISH|DUAL|DL|ML|MULTI|INTERNAL|PROPER|REPACK|REMUX|READ[._\s]?NFO|NFO|2160P|1080P|720P|480P|4K|UHD|BLURAY|BD[._\-]?RIP|BRRIP|WEB[._\-]?DL|WEBRIP|HDTV|DVDRIP|X264|X265|H\.?264|H\.?265|HEVC|AV1|AAC(?:\d\.\d)?|AC3|EAC3|DTS(?:\-HD)?|TRUEHD|FLAC|MP3)(?=$|[\s._\-\]\)])",
@@ -80,11 +80,9 @@ public static class EmbyNfoFormatter
     private static readonly Regex HtmlTagRegex = new(
         @"<[^>]+>",
         RegexOptions.Compiled);
-
     private static readonly Regex MultiNewlineRegex = new(
         @"\n{3,}",
         RegexOptions.Compiled);
-
     private static readonly Regex UrlOnlyRegex = new(
         @"^https?://\S+$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -472,7 +470,7 @@ public static class EmbyNfoFormatter
             posterUrl = $"{trimmedBase}/Items/{Uri.EscapeDataString(item.Id)}/Images/Primary?tag={Uri.EscapeDataString(primaryTag)}";
         }
 
-        if (!string.IsNullOrWhiteSpace(posterUrl))
+        if (!string.IsNullOrWhiteSpace(posterUrl) && !IsExpiringSignedArtworkUrl(posterUrl))
         {
             sb.AppendLine($"  <thumb aspect=\"poster\">{WebUtility.HtmlEncode(posterUrl)}</thumb>");
         }
@@ -490,7 +488,7 @@ public static class EmbyNfoFormatter
             backdropUrl = $"{trimmedBase}/Items/{Uri.EscapeDataString(item.Id)}/Images/Backdrop/0?tag={Uri.EscapeDataString(item.BackdropImageTags[0])}";
         }
 
-        if (!string.IsNullOrWhiteSpace(backdropUrl))
+        if (!string.IsNullOrWhiteSpace(backdropUrl) && !IsExpiringSignedArtworkUrl(backdropUrl))
         {
             sb.AppendLine("  <fanart>");
             sb.AppendLine($"    <thumb>{WebUtility.HtmlEncode(backdropUrl)}</thumb>");
@@ -498,141 +496,4 @@ public static class EmbyNfoFormatter
         }
     }
 
-    public static void AppendFileInfoXml(StringBuilder sb, EmbyItemDto item)
-    {
-        var ms = item.MediaSources?.FirstOrDefault();
-        var ticks = ms?.RunTimeTicks ?? item.RunTimeTicks ?? 0;
-        var durSec = ticks > 0 ? ticks / 10_000_000 : 0;
-
-        if (ms?.MediaStreams != null && ms.MediaStreams.Count > 0)
-        {
-            sb.AppendLine("  <fileinfo>");
-            sb.AppendLine("    <streamdetails>");
-            foreach (var st in ms.MediaStreams)
-            {
-                if (string.Equals(st.Type, "Video", StringComparison.OrdinalIgnoreCase))
-                {
-                    sb.AppendLine("      <video>");
-                    if (!string.IsNullOrWhiteSpace(st.Codec))
-                    {
-                        sb.AppendLine($"        <codec>{WebUtility.HtmlEncode(st.Codec)}</codec>");
-                    }
-
-                    if (st.Width.HasValue && st.Height.HasValue)
-                    {
-                        sb.AppendLine($"        <width>{st.Width.Value}</width>");
-                        sb.AppendLine($"        <height>{st.Height.Value}</height>");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(st.AspectRatio))
-                    {
-                        sb.AppendLine($"        <aspect>{WebUtility.HtmlEncode(st.AspectRatio)}</aspect>");
-                    }
-
-                    if (st.BitRate.HasValue)
-                    {
-                        sb.AppendLine($"        <bitrate>{st.BitRate.Value}</bitrate>");
-                    }
-
-                    if (st.BitDepth.HasValue)
-                    {
-                        sb.AppendLine($"        <bitdepth>{st.BitDepth.Value}</bitdepth>");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(st.VideoRange))
-                    {
-                        sb.AppendLine($"        <hdrtype>{WebUtility.HtmlEncode(st.VideoRange)}</hdrtype>");
-                    }
-
-                    sb.AppendLine($"        <scantype>{(st.IsInterlaced ? "interlaced" : "progressive")}</scantype>");
-
-                    if (durSec > 0)
-                    {
-                        sb.AppendLine($"        <durationinseconds>{durSec}</durationinseconds>");
-                    }
-
-                    sb.AppendLine("      </video>");
-                }
-                else if (string.Equals(st.Type, "Audio", StringComparison.OrdinalIgnoreCase))
-                {
-                    sb.AppendLine("      <audio>");
-                    if (!string.IsNullOrWhiteSpace(st.Codec))
-                    {
-                        sb.AppendLine($"        <codec>{WebUtility.HtmlEncode(st.Codec)}</codec>");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(st.Language))
-                    {
-                        sb.AppendLine($"        <language>{WebUtility.HtmlEncode(st.Language)}</language>");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(st.DisplayTitle ?? st.Title))
-                    {
-                        sb.AppendLine($"        <title>{WebUtility.HtmlEncode(st.DisplayTitle ?? st.Title)}</title>");
-                    }
-
-                    sb.AppendLine($"        <channels>{st.Channels ?? 2}</channels>");
-                    if (st.BitRate.HasValue)
-                    {
-                        sb.AppendLine($"        <bitrate>{st.BitRate.Value}</bitrate>");
-                    }
-
-                    if (st.SampleRate.HasValue)
-                    {
-                        sb.AppendLine($"        <samplingrate>{st.SampleRate.Value}</samplingrate>");
-                    }
-
-                    sb.AppendLine("      </audio>");
-                }
-                else if (string.Equals(st.Type, "Subtitle", StringComparison.OrdinalIgnoreCase))
-                {
-                    sb.AppendLine("      <subtitle>");
-                    if (!string.IsNullOrWhiteSpace(st.Language))
-                    {
-                        sb.AppendLine($"        <language>{WebUtility.HtmlEncode(st.Language)}</language>");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(st.Codec))
-                    {
-                        sb.AppendLine($"        <format>{WebUtility.HtmlEncode(st.Codec)}</format>");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(st.DisplayTitle ?? st.Title))
-                    {
-                        sb.AppendLine($"        <title>{WebUtility.HtmlEncode(st.DisplayTitle ?? st.Title)}</title>");
-                    }
-
-                    if (st.IsForced)
-                    {
-                        sb.AppendLine("        <forced>true</forced>");
-                    }
-                    if (st.IsDefault)
-                    {
-                        sb.AppendLine("        <default>true</default>");
-                    }
-
-                    sb.AppendLine("      </subtitle>");
-                }
-            }
-
-            sb.AppendLine("    </streamdetails>");
-            sb.AppendLine("  </fileinfo>");
-        }
-
-        if (item.Chapters != null && item.Chapters.Count > 0)
-        {
-            sb.AppendLine("  <chapters>");
-            foreach (var ch in item.Chapters)
-            {
-                sb.AppendLine("    <chapter>");
-                if (!string.IsNullOrWhiteSpace(ch.Name))
-                {
-                    sb.AppendLine($"      <name>{WebUtility.HtmlEncode(ch.Name.Trim())}</name>");
-                }
-                sb.AppendLine($"      <startpositionticks>{ch.StartPositionTicks}</startpositionticks>");
-                sb.AppendLine("    </chapter>");
-            }
-            sb.AppendLine("  </chapters>");
-        }
-    }
 }
