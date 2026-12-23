@@ -23,7 +23,6 @@ public class SyncEmbyLibraryTask : IScheduledTask
 {
     private static DateTimeOffset _lastSeerrAvailabilitySyncUtc = DateTimeOffset.MinValue;
     private static readonly SemaphoreSlim SyncLock = new(1, 1);
-    private static readonly SemaphoreSlim SyncLock = new(1, 1);
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSourceManager _mediaSourceManager;
