@@ -17,3 +17,5 @@ dist/
 checksums.txt
 CHANGELOG_RELEASE.md
 CHANGELOG_SUMMARY.txt
+.agents/
+publish/
