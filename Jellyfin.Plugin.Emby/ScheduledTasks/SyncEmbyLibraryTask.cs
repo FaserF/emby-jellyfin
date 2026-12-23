@@ -22,6 +22,8 @@ namespace Jellyfin.Plugin.Emby.ScheduledTasks;
 public class SyncEmbyLibraryTask : IScheduledTask
 {
     private static DateTimeOffset _lastSeerrAvailabilitySyncUtc = DateTimeOffset.MinValue;
+    private static readonly SemaphoreSlim SyncLock = new(1, 1);
+    private static readonly SemaphoreSlim SyncLock = new(1, 1);
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSourceManager _mediaSourceManager;
@@ -76,6 +78,12 @@ public class SyncEmbyLibraryTask : IScheduledTask
 
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
+        if (!await SyncLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) { _logger.LogInformation("Emby Federation sync already running; skipping overlapping execution."); return; }
+        try
+        {
+        if (!await SyncLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) { _logger.LogInformation("Emby Federation sync already running; skipping overlapping execution."); return; }
+        try
+        {
         progress.Report(5);
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         if (!config.EnableLibraryFederation)
@@ -170,8 +178,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
             await TriggerSeerrScanAsync(client.HttpClient, config, _logger, cancellationToken).ConfigureAwait(false);
         }
 
+
         progress.Report(100);
-    }
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
+    }_REPLACE
 
     public static async Task<int> PerformSyncAsync(
         EmbyApiClient client,
