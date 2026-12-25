@@ -82,7 +82,16 @@ public static partial class EmbyNfoFormatter
             sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(cleanOverview)}</plot>");
         }
 
-        sb.AppendLine("  <lockdata>false</lockdata>");
+        var hasEpProviderId = item.GetProviderId("Tvdb") != null || item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null;
+        var shouldLockEpisode = ShouldLockExternalItem(
+            IsGenericEpisodeTitle(cleanTitle) ? string.Empty : cleanTitle,
+            hasOverview,
+            hasEpProviderId,
+            isEpisode: true,
+            item.ProductionYear,
+            item.ParentIndexNumber,
+            item.IndexNumber);
+        sb.AppendLine($"  <lockdata>{(shouldLockEpisode ? "true" : "false")}</lockdata>");
 
         if (item.GetProviderId("Tvdb") is { } tvdb)
         {

@@ -195,7 +195,9 @@ public static partial class EmbyNfoFormatter
             sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(cleanOverview)}</plot>");
         }
 
-        sb.AppendLine("  <lockdata>false</lockdata>");
+        var hasMovieProviderId = item.GetProviderId("Tmdb") != null || item.GetProviderId("Imdb") != null || item.GetProviderId("Tvdb") != null;
+        var shouldLockMovie = ShouldLockExternalItem(cleanTitle, hasOverview, hasMovieProviderId, isEpisode: false, item.ProductionYear);
+        sb.AppendLine($"  <lockdata>{(shouldLockMovie ? "true" : "false")}</lockdata>");
 
         sb.AppendLine($"  <website>{WebUtility.HtmlEncode(webLink)}</website>");
         sb.AppendLine($"  <homepage>{WebUtility.HtmlEncode(webLink)}</homepage>");
@@ -253,6 +255,32 @@ public static partial class EmbyNfoFormatter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Determines whether an externally fetched Emby/federation item has complete authoritative metadata
+    /// and should be locked (<c>&lt;lockdata&gt;true&lt;/lockdata&gt;</c>) to prevent redundant local scraping.
+    /// </summary>
+    public static bool ShouldLockExternalItem(
+        string? cleanTitle,
+        bool hasValidOverview,
+        bool hasProviderId,
+        bool isEpisode,
+        int? productionYear = null,
+        int? seasonNumber = null,
+        int? episodeNumber = null)
+    {
+        if (string.IsNullOrWhiteSpace(cleanTitle) || !hasValidOverview || !hasProviderId)
+        {
+            return false;
+        }
+
+        if (isEpisode)
+        {
+            return seasonNumber is >= 0 && episodeNumber is > 0;
+        }
+
+        return !productionYear.HasValue || productionYear.Value > 1900;
+    }
+
     public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null)
     {
         var sb = new StringBuilder();
@@ -276,7 +304,8 @@ public static partial class EmbyNfoFormatter
             sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(cleanOverview)}</plot>");
         }
 
-        sb.AppendLine("  <lockdata>false</lockdata>");
+        var shouldLockSeries = ShouldLockExternalItem(cleanTitle, hasOverview, hasProviderId, isEpisode: false, item.ProductionYear);
+        sb.AppendLine($"  <lockdata>{(shouldLockSeries ? "true" : "false")}</lockdata>");
 
         sb.AppendLine($"  <website>{WebUtility.HtmlEncode(webLink)}</website>");
         sb.AppendLine($"  <homepage>{WebUtility.HtmlEncode(webLink)}</homepage>");
