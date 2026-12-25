@@ -34,7 +34,7 @@ public static partial class EmbyNfoFormatter
             return string.Empty;
         }
 
-        var trimmed = rawName.Trim();
+        var trimmed = StripEmbyTagSuffix(rawName.Trim());
         if (!IsSceneReleaseTitle(trimmed))
         {
             return trimmed;
@@ -167,7 +167,10 @@ public static partial class EmbyNfoFormatter
     }
 
     public static bool IsGenericEpisodeTitle(string? title)
-        => string.IsNullOrWhiteSpace(title) || GenericEpisodeTitleRegex.IsMatch(title.Trim());
+    {
+        var cleaned = CleanEpisodeTitle(title);
+        return string.IsNullOrWhiteSpace(cleaned) || GenericEpisodeTitleRegex.IsMatch(cleaned);
+    }
 
     public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null)
     {
@@ -306,59 +309,6 @@ public static partial class EmbyNfoFormatter
         AppendCommonMetadataXml(sb, item, isSeries: true);
         AppendArtworkUrlsXml(sb, item, baseUrl);
         sb.AppendLine("</tvshow>");
-        return sb.ToString();
-    }
-
-    public static string FormatEpisodeNfo(EmbyItemDto item, IReadOnlySet<string>? repeatingBoilerplates = null)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>");
-        sb.AppendLine("<episodedetails>");
-        var hasGenericTitle = IsGenericEpisodeTitle(item.Name);
-        if (!hasGenericTitle)
-        {
-            sb.AppendLine($"  <title>{WebUtility.HtmlEncode(item.Name)}</title>");
-        }
-        sb.AppendLine($"  <season>{item.ParentIndexNumber ?? 1}</season>");
-        sb.AppendLine($"  <episode>{item.IndexNumber ?? 1}</episode>");
-        var cleanOverview = SanitizeOverviewHtml(item.Overview);
-        var hasOverview = !string.IsNullOrWhiteSpace(cleanOverview) && !IsPlaceholderOverview(cleanOverview, repeatingBoilerplates);
-        if (hasOverview)
-        {
-            sb.AppendLine($"  <plot>{WebUtility.HtmlEncode(cleanOverview)}</plot>");
-        }
-        sb.AppendLine("  <lockdata>false</lockdata>");
-
-        if (item.GetProviderId("Tvdb") is { } tvdb)
-        {
-            sb.AppendLine($"  <uniqueid type=\"tvdb\" default=\"true\">{WebUtility.HtmlEncode(tvdb)}</uniqueid>");
-        }
-
-        if (item.GetProviderId("Tmdb") is { } tmdb)
-        {
-            sb.AppendLine($"  <uniqueid type=\"tmdb\">{WebUtility.HtmlEncode(tmdb)}</uniqueid>");
-        }
-
-        if (item.GetProviderId("Imdb") is { } imdb)
-        {
-            sb.AppendLine($"  <uniqueid type=\"imdb\">{WebUtility.HtmlEncode(imdb)}</uniqueid>");
-        }
-
-        sb.AppendLine($"  <uniqueid type=\"EmbyEpisode\">{WebUtility.HtmlEncode(item.Id)}</uniqueid>");
-        if (item.AirsBeforeSeasonNumber is > 0)
-        {
-            sb.AppendLine($"  <airsbefore_season>{item.AirsBeforeSeasonNumber.Value}</airsbefore_season>");
-        }
-        if (item.AirsBeforeEpisodeNumber is > 0)
-        {
-            sb.AppendLine($"  <airsbefore_episode>{item.AirsBeforeEpisodeNumber.Value}</airsbefore_episode>");
-        }
-        if (item.AirsAfterSeasonNumber is > 0)
-        {
-            sb.AppendLine($"  <airsafter_season>{item.AirsAfterSeasonNumber.Value}</airsafter_season>");
-        }
-        AppendFileInfoXml(sb, item);
-        sb.AppendLine("</episodedetails>");
         return sb.ToString();
     }
 

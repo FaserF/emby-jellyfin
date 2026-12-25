@@ -130,6 +130,24 @@ public class SyncEmbyLibraryTask : IScheduledTask
             changes = await PerformSyncAsync(client, config, _logger, progress, cancellationToken, isManual: false, libraryManager: _libraryManager, transferService: _transferService).ConfigureAwait(false);
         }
 
+        var allMovieRoots = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies").ToList();
+        var allTvRoots = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "tvshows", "/data/tv").ToList();
+        var embyRootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
+        if (profiles.Count > 0)
+        {
+            foreach (var p in profiles.Where(p => p.Enabled && p.EnableLibraryFederation))
+            {
+                var (pm, pt) = p.GetStorageDirectories(embyRootDir);
+                allMovieRoots.Add(pm);
+                allTvRoots.Add(pt);
+            }
+        }
+        else
+        {
+            allMovieRoots.Add(Path.Combine(embyRootDir, "movies"));
+            allTvRoots.Add(Path.Combine(embyRootDir, "tv"));
+        }
+
         if (config.EnableSmartCrossSourceDedup)
         {
             var localMovies = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies");
@@ -137,6 +155,10 @@ public class SyncEmbyLibraryTask : IScheduledTask
             var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
             changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
         }
+
+        var repair = EmbyLibraryRepairHelper.RepairAllLibraries(allTvRoots, allMovieRoots, _logger);
+        changes += repair.RepairedNfos + repair.RemovedDuplicateStrms;
+
         var streamUpdates = changes > 0
             ? await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
                 _libraryManager,
@@ -146,7 +168,14 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 _logger,
                 cancellationToken).ConfigureAwait(false)
             : 0;
-        changes += StripExpiredArtworkFromNfos(!string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby", _logger);
+        changes += StripExpiredArtworkFromNfos(embyRootDir, _logger);
+        foreach (var extraRoot in allTvRoots.Concat(allMovieRoots).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!string.Equals(extraRoot, embyRootDir, StringComparison.OrdinalIgnoreCase))
+            {
+                changes += StripExpiredArtworkFromNfos(extraRoot, _logger);
+            }
+        }
         if (changes > 0 || streamUpdates > 0)
         {
             var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
@@ -164,6 +193,17 @@ public class SyncEmbyLibraryTask : IScheduledTask
             {
                 changedRoots.Add(Path.Combine(rootDir, "movies"));
                 changedRoots.Add(Path.Combine(rootDir, "tv"));
+            }
+
+            if (repair.RepairedNfos > 0 || repair.RemovedDuplicateStrms > 0)
+            {
+                foreach (var r in allMovieRoots.Concat(allTvRoots))
+                {
+                    if (Directory.Exists(r))
+                    {
+                        changedRoots.Add(r);
+                    }
+                }
             }
 
             if (changedRoots.Count > 0)
@@ -569,36 +609,11 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 var seasonNum = ep.ParentIndexNumber ?? 1;
                 var epNum = ep.IndexNumber ?? 1;
 
-                // Reconcile Emby absolute numbering (e.g. S01E13..E25) against existing split seasons (e.g. S02E01..E13) in merged libraries.
-                if (isMerged && seasonNum == 1 && localVideos.Count > 0)
+                // Safely reconcile Emby absolute numbering (e.g. S01E13..E25) against existing contiguous split seasons.
+                if (isMerged && EmbyAbsoluteRemapper.TryRemapAbsoluteEpisode(seasonNum, epNum, localVideos, out var mappedSeason, out var mappedEpisode))
                 {
-                    var s1Max = localVideos.Where(v => v.Item1 == 1).Select(v => v.Item2).DefaultIfEmpty(0).Max();
-                    var hasSplitSeason = localVideos.Any(v => v.Item1 >= 2);
-                    if (hasSplitSeason && s1Max > 0 && epNum > s1Max)
-                    {
-                        var remaining = epNum - s1Max;
-                        var nextSeason = 2;
-                        while (remaining > 0)
-                        {
-                            var nextMax = localVideos.Where(v => v.Item1 == nextSeason).Select(v => v.Item2).DefaultIfEmpty(0).Max();
-                            if (nextMax <= 0)
-                            {
-                                seasonNum = nextSeason;
-                                epNum = remaining;
-                                break;
-                            }
-
-                            if (remaining <= nextMax)
-                            {
-                                seasonNum = nextSeason;
-                                epNum = remaining;
-                                break;
-                            }
-
-                            remaining -= nextMax;
-                            nextSeason++;
-                        }
-                    }
+                    seasonNum = mappedSeason;
+                    epNum = mappedEpisode;
                 }
 
                 var seasonDir = LocalLibraryMatcher.ResolveSeasonDirectory(sDir, seasonNum);
@@ -616,7 +631,9 @@ public class SyncEmbyLibraryTask : IScheduledTask
                 }
 
                 // Prio 2: Emby stream pointer or full download
-                var epStem = Path.Combine(seasonDir, $"S{seasonNum:D2}E{epNum:D2} - {SanitizeFileName(System.Text.RegularExpressions.Regex.Replace(ep.Name ?? string.Empty, @"^[sS]d{1,2}[eE]d{1,4}s*[-:]s*", string.Empty))} [EmbyEpisode-{ep.Id}]");
+                var cleanedEpTitle = EmbyNfoFormatter.CleanEpisodeTitle(ep.Name);
+                var safeEpTitle = SanitizeFileName(string.IsNullOrWhiteSpace(cleanedEpTitle) ? $"Episode {epNum}" : cleanedEpTitle);
+                var epStem = Path.Combine(seasonDir, $"S{seasonNum:D2}E{epNum:D2} - {safeEpTitle} [EmbyEpisode-{ep.Id}]");
                 var epStrm = $"{epStem}.strm";
                 if (isFullDownload && transferService != null && profile != null)
                 {
@@ -634,7 +651,7 @@ public class SyncEmbyLibraryTask : IScheduledTask
                     }
                 }
 
-                if (WriteIfChanged($"{epStem}.nfo", FormatEpisodeNfo(ep, repeatingEpisodePlots), logger))
+                if (WriteIfChanged($"{epStem}.nfo", FormatEpisodeNfo(ep, repeatingEpisodePlots, baseUrl), logger))
                 {
                     changes++;
                 }
@@ -797,8 +814,8 @@ public class SyncEmbyLibraryTask : IScheduledTask
     public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null) =>
         EmbyNfoFormatter.FormatSeriesNfo(item, baseUrl, serverId, remoteBadgeName);
 
-    public static string FormatEpisodeNfo(EmbyItemDto item, IReadOnlySet<string>? repeatingBoilerplates = null) =>
-        EmbyNfoFormatter.FormatEpisodeNfo(item, repeatingBoilerplates);
+    public static string FormatEpisodeNfo(EmbyItemDto item, IReadOnlySet<string>? repeatingBoilerplates = null, string? baseUrl = null) =>
+        EmbyNfoFormatter.FormatEpisodeNfo(item, repeatingBoilerplates, baseUrl);
 
     private static Task TriggerSeerrScanAsync(HttpClient http, PluginConfiguration config, ILogger logger, CancellationToken cancellationToken) =>
         SeerrClientHelper.TriggerLibrarySyncAndScanAsync(http, config, logger, cancellationToken);
