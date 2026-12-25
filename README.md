@@ -1,17 +1,16 @@
 <!-- readme:header-start -->
 <!-- ha-marketplace:exclude-start -->
 <p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=aa5cc3&height=200&section=header&text=emby-jellyfin&fontSize=44&fontColor=ffffff&fontAlignY=40&desc=Jellyfin%20plugin%20for%20Emby%20Server%20federation%2C%20metadata%20mirroring%2C%20stream%20bridging%2C%20and%20Se...&descAlignY=68&descSize=18" alt="emby-jellyfin Banner" width="100%">
+  <img src="https://opengraph.githubassets.com/1/FaserF/emby-jellyfin" alt="emby-jellyfin Banner" width="100%">
 </p>
 <!-- ha-marketplace:exclude-end -->
 
 # emby-jellyfin
 
 <!-- ha-marketplace:exclude-start -->
-[![CI](https://github.com/FaserF/emby-jellyfin/actions/workflows/ci.yml/badge.svg)](https://github.com/FaserF/emby-jellyfin/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/FaserF/emby-jellyfin/ci.yml?label=CI&style=flat-square)](https://github.com/FaserF/emby-jellyfin/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/FaserF/emby-jellyfin?style=flat-square)](https://github.com/FaserF/emby-jellyfin/releases)
 [![License](https://img.shields.io/github/license/FaserF/emby-jellyfin.svg?style=flat-square)](LICENSE)
-[![Hermes Agent](https://img.shields.io/badge/managed_by-Hermes_Fleet_AI-blue.svg)](https://github.com/apps/faserf-hermes-agent)
 [![Documentation](https://img.shields.io/badge/docs-Astro_Starlight-blue.svg?style=flat-square)](https://faserf.github.io/emby-jellyfin/)
 <!-- ha-marketplace:exclude-end -->
 
@@ -19,10 +18,7 @@ Jellyfin plugin for Emby Server federation, metadata mirroring, stream bridging,
 
 ## 🧭 Quick Links
 
-| | | | |
-| :--- | :--- | :--- | :--- |
-| [📖 Docs](https://faserf.github.io/emby-jellyfin/) | [✨ Features](#-features) | [📦 Installation](#-installation) | [🐛 Issues](https://github.com/FaserF/emby-jellyfin/issues) |
-| [🛡️ Security](SECURITY.md) | [🤝 Contributing](#-contributing) | [❤️ Support](#-support-this-project) | [📄 License](#-license) |
+[📖 Docs](https://faserf.github.io/emby-jellyfin/) · [✨ Features](#-features) · [📦 Installation](#-installation) · [🐛 Issues](https://github.com/FaserF/emby-jellyfin/issues) · [🛡️ Security](SECURITY.md) · [🤝 Contributing](#-contributing) · [❤️ Support](#-support-this-project) · [📄 License](#-license)
 <!-- readme:header-end -->
 
 <!-- readme:docs-start -->
