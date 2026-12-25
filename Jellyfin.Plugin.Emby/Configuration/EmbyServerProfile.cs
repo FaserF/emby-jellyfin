@@ -281,6 +281,11 @@ public class EmbyServerProfile
 
     public bool MatchesSeriesYearFilter(Models.EmbyItemDto series, IEnumerable<Models.EmbyItemDto>? seriesEpisodes = null)
     {
+        if (IsSeriesTitleExcluded(series.Name, series.ProductionYear ?? series.PremiereDate?.Year))
+        {
+            return false;
+        }
+
         if (MinReleaseYear <= 0)
         {
             return true;
@@ -314,71 +319,14 @@ public class EmbyServerProfile
     }
 
     public bool IsSeriesTitleExcluded(string? title)
-    {
-        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(ExcludedSeriesTitles))
-        {
-            return false;
-        }
+        => IsSeriesTitleExcluded(title, productionYear: null);
 
-        static string NormalizeTitle(string input)
-        {
-            var sb = new System.Text.StringBuilder(input.Length);
-            var lastSpace = false;
-            foreach (var ch in input)
-            {
-                if (char.IsLetterOrDigit(ch))
-                {
-                    sb.Append(char.ToLowerInvariant(ch));
-                    lastSpace = false;
-                }
-                else if (!lastSpace)
-                {
-                    sb.Append(' ');
-                    lastSpace = true;
-                }
-            }
-            return sb.ToString().Trim();
-        }
-
-        var normalizedTitle = NormalizeTitle(title);
-        var paddedTitle = $" {normalizedTitle} ";
-        foreach (var raw in ExcludedSeriesTitles.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                continue;
-            }
-
-            var normRaw = NormalizeTitle(raw);
-            if (string.IsNullOrWhiteSpace(normRaw))
-            {
-                continue;
-            }
-
-            // Require whole-word boundary match for short single tokens (e.g. "Nana" must not exclude "Banana Fish").
-            if (normRaw.Length <= 5 && !normRaw.Contains(' ', StringComparison.Ordinal))
-            {
-                if (paddedTitle.Contains($" {normRaw} ", StringComparison.Ordinal))
-                {
-                    return true;
-                }
-
-                continue;
-            }
-
-            if (title.Contains(raw, StringComparison.OrdinalIgnoreCase) ||
-                normalizedTitle.Contains(normRaw, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    public bool IsSeriesTitleExcluded(string? title, int? productionYear)
+        => Common.MediaExclusionFilter.IsExcluded(title, ExcludedSeriesTitles, excludeMakingOfAndBts: false, productionYear);
 
     public bool MatchesSeriesPolicy(Models.EmbyItemDto series, IReadOnlyCollection<Models.EmbyItemDto>? seriesEpisodes)
     {
-        if (IsSeriesTitleExcluded(series.Name))
+        if (IsSeriesTitleExcluded(series.Name, series.ProductionYear ?? series.PremiereDate?.Year))
         {
             return false;
         }
