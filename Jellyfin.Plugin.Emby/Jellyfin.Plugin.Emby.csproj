@@ -52,7 +52,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="FaserF.Jellyfin.Common" Version="11.1.0" />
+    <PackageReference Include="FaserF.Jellyfin.Common" Version="12.0.1" />
   </ItemGroup>
 
   <ItemGroup>

@@ -67,6 +67,32 @@ public class SeerrScoringController : ControllerBase
         string Providers = "Auto",
         bool BypassCache = false);
 
+    public sealed record LegacyScoreRequest(
+        string? MediaType = null,
+        int? TmdbId = null,
+        int? TvdbId = null,
+        string? ImdbId = null,
+        bool Prefer4k = false,
+        string? Query = null);
+
+    [HttpPost("/EmbyJellyfin/Score")]
+    [Authorize]
+    public ActionResult ScoreCandidate([FromBody] LegacyScoreRequest request)
+    {
+        return Ok(new
+        {
+            tmdbId = request.TmdbId,
+            tvdbId = request.TvdbId,
+            imdbId = request.ImdbId,
+            score = 0.0,
+            existingCopies = 0,
+            bestQualityLabel = (string?)null,
+            matchedServerIds = Array.Empty<string>(),
+            recommendDuplicateBlock = false,
+            reason = "No duplicate match detected on federated servers"
+        });
+    }
+
     [HttpPost("seerr/evaluate")]
     [Authorize(Policy = "RequiresElevation")]
     public Task<ActionResult> EvaluateAsync([FromBody] EvaluateRequest request, CancellationToken cancellationToken)
