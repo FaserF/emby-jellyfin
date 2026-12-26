@@ -294,6 +294,7 @@ public class EmbyPluginController : ControllerBase
     }
 
     [HttpGet("status")]
+    [HttpGet("/EmbyJellyfin/Status")]
     public async Task<ActionResult> GetFederationStatus(CancellationToken cancellationToken)
     {
         var config = Config;
@@ -317,10 +318,21 @@ public class EmbyPluginController : ControllerBase
         var syncedMovies = Directory.Exists(moviesDir) ? Directory.GetDirectories(moviesDir).Length : 0;
         var syncedSeries = Directory.Exists(tvDir) ? Directory.GetDirectories(tvDir).Length : 0;
 
+        var isHealthy = !string.IsNullOrWhiteSpace(baseUrl) && !string.IsNullOrWhiteSpace(token);
+        var version = Plugin.Instance?.Version.ToString()
+            ?? typeof(EmbyPluginController).Assembly.GetName().Version?.ToString()
+            ?? "0.0.0";
+        var pairedServers = Math.Max(isHealthy ? 1 : 0, config.ServerProfiles?.Count ?? 0);
+
         return Ok(new
         {
-            ok = !string.IsNullOrWhiteSpace(baseUrl) && !string.IsNullOrWhiteSpace(token),
-            connected = !string.IsNullOrWhiteSpace(baseUrl) && !string.IsNullOrWhiteSpace(token),
+            ok = isHealthy,
+            healthy = isHealthy,
+            connected = isHealthy,
+            version,
+            pairedServers,
+            syncedItems = syncedMovies + syncedSeries,
+            lastSync = config.LastSyncUtc,
             serverUrl = baseUrl,
             embyUser = config.EmbyUsername,
             embyUserId = uid,
