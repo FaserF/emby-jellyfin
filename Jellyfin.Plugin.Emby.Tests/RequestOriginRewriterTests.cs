@@ -37,12 +37,12 @@ public class RequestOriginRewriterTests
     }
 
     [Fact]
-    public void RewriteSelfHostedUrl_RewritesTailnetToPublicAndViceVersa()
+    public void RewriteSelfHostedUrl_RewritesInternalToPublicAndViceVersa()
     {
-        var tailnetAccessor = CreateAccessor("https", "stream.tailnet.example.com");
+        var internalAccessor = CreateAccessor("https", "stream.internal.example.com");
         const string publicUrl = "https://stream.example.com/api/embyPlugin/stream/xyz/stream.mp4";
-        RequestOriginRewriter.RewriteSelfHostedUrl(publicUrl, tailnetAccessor)
-            .Should().Be("https://stream.tailnet.example.com/api/embyPlugin/stream/xyz/stream.mp4");
+        RequestOriginRewriter.RewriteSelfHostedUrl(publicUrl, internalAccessor)
+            .Should().Be("https://stream.internal.example.com/api/embyPlugin/stream/xyz/stream.mp4");
     }
 
     [Fact]
