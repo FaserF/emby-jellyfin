@@ -55,6 +55,12 @@ on:
         default: "auto"
         type: choice
         options: [auto, "true", "false"]
+      verify_mode:
+        description: "Verification gate mode (auto, full, fast, skip)"
+        required: false
+        default: "auto"
+        type: choice
+        options: [auto, full, fast, skip]
 
 permissions:
   contents: write
@@ -75,4 +81,5 @@ jobs:
       draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
       custom_message: ${{ github.event_name == 'workflow_dispatch' && inputs.custom_message || '' }}
       post_dev_bump: ${{ github.event_name == 'workflow_dispatch' && inputs.post_dev_bump || 'auto' }}
+      verify_mode: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_mode || 'auto' }}
     secrets: inherit
