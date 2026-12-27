@@ -185,7 +185,7 @@ public class SeerrScoringController : ControllerBase
                             .Select(l => l!)
                             .Distinct(StringComparer.OrdinalIgnoreCase)
                             .ToArray();
-                        var langs = streamLangs.Length > 0 ? streamLangs : new[] { "en" };
+                        var langs = streamLangs.Length > 0 ? streamLangs : Array.Empty<string>();
                         var height = (it.MediaSources ?? new())
                             .SelectMany(ms => ms.MediaStreams ?? new())
                             .Select(s => s.Height ?? 0)
