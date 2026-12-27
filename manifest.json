@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/FaserF/emby-jellyfin/main/Jellyfin.Plugin.Emby/thumb.png",
     "versions": [
       {
+        "version": "1.1.11.0",
+        "changelog": "- seerr: Query StreamHub multi-provider availability and rank EN > DE > JA\n- seerr: Prefer StreamHub .strm for anime on equal quality/language\n- api: Add EmbyJellyfin aliases, enriched status fields & bump Common 11.4.0\n- lock: Lock complete external Emby NFO metadata to skip redundant scraping\n- dedup: Clean superseded .strm files in gap-fill local TV dirs and align EN>DE scoring\n- seerr: Do not default missing Emby stream language to English\n- profiles: Resolve MergeIntoMain and disabled profiles by path slug\n- sync: Harden exclusion matching and offline local pruning\n- sync,nfo: Clean episode/movie titles, fix SxxEyy regex, safe absolute remapping, and auto-repair library NFOs\n- playback: Dynamically rewrite Emby proxy stream URLs to incoming client origin\n- seerr: Extract SeerrClientHelper with auth verification, host fallback, and library sync diagnostics\n- startup,config: Exclude Silo local match, dedup quality profiles, repair dedicated library paths",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.11/emby.zip",
+        "checksum": "b748f623713077c608aaa11c57db2d3c",
+        "timestamp": "2026-12-27T12:41:19Z"
+      },
+      {
+        "version": "1.1.11.0",
+        "changelog": "- seerr: Query StreamHub multi-provider availability and rank EN > DE > JA\n- seerr: Prefer StreamHub .strm for anime on equal quality/language\n- api: Add EmbyJellyfin aliases, enriched status fields & bump Common 11.4.0\n- lock: Lock complete external Emby NFO metadata to skip redundant scraping\n- dedup: Clean superseded .strm files in gap-fill local TV dirs and align EN>DE scoring\n- seerr: Do not default missing Emby stream language to English\n- profiles: Resolve MergeIntoMain and disabled profiles by path slug\n- sync: Harden exclusion matching and offline local pruning\n- sync,nfo: Clean episode/movie titles, fix SxxEyy regex, safe absolute remapping, and auto-repair library NFOs\n- playback: Dynamically rewrite Emby proxy stream URLs to incoming client origin\n- seerr: Extract SeerrClientHelper with auth verification, host fallback, and library sync diagnostics\n- startup,config: Exclude Silo local match, dedup quality profiles, repair dedicated library paths",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/FaserF/emby-jellyfin/releases/download/v1.1.11/emby.zip",
+        "checksum": "b748f623713077c608aaa11c57db2d3c",
+        "timestamp": "2026-12-27T12:41:19Z"
+      },
+      {
         "version": "1.1.10.0",
         "changelog": "- sync: Remove duplicate SyncLock field declaration\n- sync: Remove duplicate SemaphoreSlim WaitAsync/try in ExecuteAsync\n- sync: Remove stray token in ExecuteAsync and guard Directory.Exists in prune\n- sync: Serialize ExecuteAsync with SemaphoreSlim to prevent overlapping syncs",
         "targetAbi": "10.10.0.0",
