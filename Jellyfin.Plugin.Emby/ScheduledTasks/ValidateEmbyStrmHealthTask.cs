@@ -34,14 +34,15 @@ public sealed class ValidateEmbyStrmHealthTask : IScheduledTask
     public string Description => "Probes federated .strm URLs and automatically removes permanently dead (HTTP 404/410) entries and empty directories.";
     public string Category => "Media Federation";
 
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
-    {
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() =>
+    [
         new TaskTriggerInfo
         {
-            Type = TaskTriggerInfoType.IntervalTrigger,
-            IntervalTicks = TimeSpan.FromHours(24).Ticks
+            Type = TaskTriggerInfoType.WeeklyTrigger,
+            DayOfWeek = DayOfWeek.Sunday,
+            TimeOfDayTicks = TimeSpan.FromHours(5).Add(TimeSpan.FromMinutes(45)).Ticks
         }
-    };
+    ];
 
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {

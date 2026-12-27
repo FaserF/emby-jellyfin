@@ -39,17 +39,14 @@ public class SyncEmbyWatchHistoryTask : IScheduledTask
     public string Description => "Synchronizes watched status, playback resume positions, and favorites from federated Emby, Jellyfin & Silo servers into Jellyfin user profiles.";
     public string Category => "Media Federation";
 
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
-    {
-        return new[]
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() =>
+    [
+        new TaskTriggerInfo
         {
-            new TaskTriggerInfo
-            {
-                Type = TaskTriggerInfoType.IntervalTrigger,
-                IntervalTicks = TimeSpan.FromHours(1).Ticks
-            }
-        };
-    }
+            Type = TaskTriggerInfoType.DailyTrigger,
+            TimeOfDayTicks = TimeSpan.FromHours(4).Add(TimeSpan.FromMinutes(55)).Ticks
+        }
+    ];
 
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {

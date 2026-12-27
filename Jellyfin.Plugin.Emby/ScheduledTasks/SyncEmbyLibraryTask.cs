@@ -61,7 +61,7 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
         new TaskTriggerInfo
         {
             Type = TaskTriggerInfoType.DailyTrigger,
-            TimeOfDayTicks = TimeSpan.FromMinutes(90).Ticks,
+            TimeOfDayTicks = TimeSpan.FromMinutes(80).Ticks,
             MaxRuntimeTicks = TimeSpan.FromMinutes(30).Ticks
         }
     ];

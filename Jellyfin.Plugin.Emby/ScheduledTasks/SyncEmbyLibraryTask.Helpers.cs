@@ -191,15 +191,7 @@ public partial class SyncEmbyLibraryTask
         if (libraryManager == null) return;
         if (libraryManager.IsScanRunning)
         {
-            logger.LogInformation("Media Federation: Library scan already running; queueing follow-up ValidateMediaLibrary refresh.");
-            try
-            {
-                await libraryManager.ValidateMediaLibrary(new Progress<double>(), cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogDebug(ex, "Follow-up ValidateMediaLibrary refresh failed.");
-            }
+            logger.LogInformation("Media Federation: Library scan already running; deferring refresh to nightly full scan.");
             return;
         }
 
