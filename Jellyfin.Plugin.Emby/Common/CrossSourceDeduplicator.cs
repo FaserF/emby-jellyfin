@@ -248,7 +248,7 @@ public static partial class CrossSourceDeduplicator
                     continue;
                 }
 
-                if (!tier.IsReadOnly)
+                if (!tier.IsReadOnly || tier.AllowGapFillMerge)
                 {
                     removedEps += DeduplicateEpisodesWithinFolder(episodes, logger);
                 }

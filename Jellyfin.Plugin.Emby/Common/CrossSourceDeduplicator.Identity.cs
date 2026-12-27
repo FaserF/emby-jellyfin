@@ -61,10 +61,10 @@ public static partial class CrossSourceDeduplicator
                 }
             }
 
-            // Dual DE+EN > EN or DE > other known language (e.g. jpn) > und/empty.
+            // Dual DE+EN > EN > DE > other known language (e.g. jpn) > und/empty.
             var langScore = (hasDe && hasEn) ? 400
-                : hasDe ? 320
-                : hasEn ? 300
+                : hasEn ? 320
+                : hasDe ? 300
                 : hasKnownLang ? 100
                 : 0;
 
@@ -302,6 +302,8 @@ public static partial class CrossSourceDeduplicator
             if (File.Exists(strmPath)) File.Delete(strmPath);
             var nfo = Path.ChangeExtension(strmPath, ".nfo");
             if (File.Exists(nfo)) File.Delete(nfo);
+            var thumb = Path.ChangeExtension(strmPath, null) + "-thumb.jpg";
+            if (File.Exists(thumb)) File.Delete(thumb);
         }
         catch (Exception ex)
         {

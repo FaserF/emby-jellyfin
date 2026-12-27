@@ -323,4 +323,39 @@ public class CrossSourceDeduplicatorTests : IDisposable
         seriesNfo.Should().Contain("<thumb aspect=\"poster\">https://emby.example/Items/series-456/Images/Primary?tag=abc123</thumb>");
         seriesNfo.Should().Contain("<thumb>https://emby.example/Items/series-456/Images/Backdrop/0?tag=bg999</thumb>");
     }
+
+    [Fact]
+    public void DeduplicateSeries_LocalTvWithRealVideoAndMergedStrm_RemovesOnlyStaleStrmAndSidecars()
+    {
+        var localTv = Path.Combine(_tempRoot, "local_tv_with_merged_strm");
+        var seasonDir = Path.Combine(localTv, "Strongest Sage (2022)", "Season 01");
+        Directory.CreateDirectory(seasonDir);
+
+        var mkvPath = Path.Combine(seasonDir, "S01E01-Real.mkv");
+        var strmPath = Path.Combine(seasonDir, "Strongest Sage (2022) - S01E01 - Ep1.strm");
+        var nfoPath = Path.Combine(seasonDir, "Strongest Sage (2022) - S01E01 - Ep1.nfo");
+        var thumbPath = Path.Combine(seasonDir, "Strongest Sage (2022) - S01E01 - Ep1-thumb.jpg");
+        var ep2Strm = Path.Combine(seasonDir, "Strongest Sage (2022) - S01E02 - Ep2.strm");
+
+        File.WriteAllText(mkvPath, "fake-mkv");
+        File.WriteAllText(strmPath, "https://streamhub/ep1");
+        File.WriteAllText(nfoPath, "<episodedetails />");
+        File.WriteAllText(thumbPath, "jpg");
+        File.WriteAllText(ep2Strm, "https://streamhub/ep2");
+
+        var config = new PluginConfiguration
+        {
+            StrmLibraryPath = Path.Combine(_tempRoot, "empty_emby"),
+            StreamHubRootPath = string.Empty
+        };
+
+        var summary = CrossSourceDeduplicator.Run(config, Array.Empty<EmbyServerProfile>(), Array.Empty<string>(), new[] { localTv });
+
+        summary.RemovedEpisodes.Should().Be(1);
+        File.Exists(mkvPath).Should().BeTrue();
+        File.Exists(strmPath).Should().BeFalse();
+        File.Exists(nfoPath).Should().BeFalse();
+        File.Exists(thumbPath).Should().BeFalse();
+        File.Exists(ep2Strm).Should().BeTrue();
+    }
 }
