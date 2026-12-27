@@ -35,9 +35,16 @@ public class EmbyExternalUrlProvider : IExternalUrlProvider
         var profiles = config.GetEffectiveServerProfiles(includeDisabled: true);
         var normalizedPath = item.Path?.Replace('\\', '/') ?? string.Empty;
         var profile = profiles.FirstOrDefault(p =>
-            p.LibraryMode == ProfileLibraryMode.Dedicated &&
+            p.LibraryMode != ProfileLibraryMode.Shared &&
             normalizedPath.Contains($"/profiles/{p.GetProfileSlug()}/", StringComparison.OrdinalIgnoreCase))
-            ?? profiles.FirstOrDefault();
+            ?? (normalizedPath.Contains("/profiles/", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : profiles.FirstOrDefault());
+
+        if (profile == null && normalizedPath.Contains("/profiles/", StringComparison.OrdinalIgnoreCase))
+        {
+            return Enumerable.Empty<string>();
+        }
 
         if (profile != null)
         {

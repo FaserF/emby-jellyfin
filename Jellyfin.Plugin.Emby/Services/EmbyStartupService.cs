@@ -497,7 +497,7 @@ public class EmbyStartupService : IHostedService
 
         var normalized = path.Replace('\\', '/');
         return config.GetEffectiveServerProfiles(includeDisabled: true)
-            .FirstOrDefault(p => p.LibraryMode == ProfileLibraryMode.Dedicated &&
+            .FirstOrDefault(p => p.LibraryMode != ProfileLibraryMode.Shared &&
                                  normalized.Contains($"/profiles/{p.GetProfileSlug()}/", StringComparison.OrdinalIgnoreCase));
     }
 

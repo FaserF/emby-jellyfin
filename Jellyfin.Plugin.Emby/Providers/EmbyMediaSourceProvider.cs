@@ -65,6 +65,18 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
         }
 
         var profile = _coordinator?.ResolveProfileForItem(item.Path);
+        if (profile != null && !profile.Enabled)
+        {
+            return Enumerable.Empty<MediaSourceInfo>();
+        }
+
+        if (profile == null &&
+            !string.IsNullOrWhiteSpace(item.Path) &&
+            item.Path.Replace('\\', '/').Contains("/profiles/", StringComparison.OrdinalIgnoreCase))
+        {
+            return Enumerable.Empty<MediaSourceInfo>();
+        }
+
         var cacheKey = $"emby_{profile?.Id ?? "default"}_{embyId}";
         if (_sourceCache.TryGetValue(cacheKey, out var cached) && DateTime.UtcNow - cached.CachedAt < CacheTtl)
         {
@@ -121,7 +133,12 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             var embyItem = profile != null
                 ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
                 : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
-            var embySources = embyItem?.MediaSources != null && embyItem.MediaSources.Count > 0
+            if (embyItem == null)
+            {
+                return Array.Empty<MediaSourceInfo>();
+            }
+
+            var embySources = embyItem.MediaSources != null && embyItem.MediaSources.Count > 0
                 ? embyItem.MediaSources
                 : new List<EmbyMediaSourceDto>();
 

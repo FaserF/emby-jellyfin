@@ -50,7 +50,7 @@ public sealed class EmbyMultiServerCoordinator
             var normalizedPath = itemPath.Replace('\\', '/');
             foreach (var profile in profiles)
             {
-                if (profile.LibraryMode == ProfileLibraryMode.Dedicated)
+                if (profile.LibraryMode != ProfileLibraryMode.Shared)
                 {
                     var marker = $"/profiles/{profile.GetProfileSlug()}/";
                     if (normalizedPath.Contains(marker, StringComparison.OrdinalIgnoreCase))
@@ -68,6 +68,13 @@ public sealed class EmbyMultiServerCoordinator
             {
                 return byServer;
             }
+        }
+
+        // Never cross-route an unmatched /profiles/<slug>/ item to an unrelated server.
+        if (!string.IsNullOrWhiteSpace(itemPath) &&
+            itemPath.Replace('\\', '/').Contains("/profiles/", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
         }
 
         return profiles.FirstOrDefault(p => p.Enabled) ?? profiles.FirstOrDefault();

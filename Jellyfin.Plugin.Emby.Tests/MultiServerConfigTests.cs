@@ -75,4 +75,34 @@ public class MultiServerConfigTests
         EmbyMultiServerCoordinator.MatchesExternalId(item, null, null, "tt1375666").Should().BeTrue();
         EmbyMultiServerCoordinator.MatchesExternalId(item, "99999", null, null).Should().BeFalse();
     }
+
+    [Fact]
+    public void ResolveProfileForItem_ShouldMatchMergeIntoMainAndDisabledProfilesByPathSlug()
+    {
+        var config = new PluginConfiguration
+        {
+            ServerProfiles = new List<EmbyServerProfile>
+            {
+                new() { Id = "primary-emby", Name = "Primary Emby", Priority = 10, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true },
+                new() { Id = "blessed-media", Name = "Blessed Media", Priority = 20, LibraryMode = ProfileLibraryMode.MergeIntoMain, Enabled = true },
+                new() { Id = "voidmedia", Name = "VoidMedia", Priority = 30, LibraryMode = ProfileLibraryMode.MergeIntoMain, Enabled = false }
+            }
+        };
+
+        var factory = new Moq.Mock<IHttpClientFactory>();
+        var coordinator = new EmbyMultiServerCoordinator(
+            factory.Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<EmbyMultiServerCoordinator>.Instance,
+            () => config);
+
+        coordinator.ResolveProfileForItem("/data/emby/profiles/blessed-media/tv/Show/Season 01/S01E01.strm")?.Id
+            .Should().Be("blessed-media");
+        coordinator.ResolveProfileForItem("/data/emby/profiles/voidmedia/tv/Show/Season 01/S01E01.strm")?.Id
+            .Should().Be("voidmedia");
+        coordinator.ResolveProfileForItem("/data/emby/profiles/removed-server/tv/Show/Season 01/S01E01.strm")
+            .Should().BeNull();
+        coordinator.ResolveProfileForItem("/data/emby/tv/SharedShow/Season 01/S01E01.strm")?.Id
+            .Should().Be("primary-emby");
+    }
 }

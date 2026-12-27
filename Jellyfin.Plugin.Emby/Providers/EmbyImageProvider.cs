@@ -75,10 +75,16 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
         var profiles = config.GetEffectiveServerProfiles(includeDisabled: true);
         var normalizedPath = (item.Path ?? string.Empty).Replace('\\', '/');
         var profile = profiles.FirstOrDefault(p =>
-            p.LibraryMode == ProfileLibraryMode.Dedicated &&
+            p.LibraryMode != ProfileLibraryMode.Shared &&
             normalizedPath.Contains($"/profiles/{p.GetProfileSlug()}/", StringComparison.OrdinalIgnoreCase))
-            ?? profiles.FirstOrDefault(p => p.Enabled)
-            ?? profiles.FirstOrDefault();
+            ?? (normalizedPath.Contains("/profiles/", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : (profiles.FirstOrDefault(p => p.Enabled) ?? profiles.FirstOrDefault()));
+        if ((profile == null && normalizedPath.Contains("/profiles/", StringComparison.OrdinalIgnoreCase)) ||
+            (profile != null && !profile.Enabled))
+        {
+            return list;
+        }
 
         using var client = CreateClient();
         if (profile != null && profile.GetEffectiveServerType() == RemoteServerType.Silo)
