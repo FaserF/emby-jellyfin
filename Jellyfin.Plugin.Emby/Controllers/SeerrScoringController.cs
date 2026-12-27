@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
@@ -65,7 +66,10 @@ public class SeerrScoringController : ControllerBase
         string Query,
         string Category = "Series",
         string Providers = "Auto",
-        bool BypassCache = false);
+        bool BypassCache = false,
+        string? AltTitle = null,
+        int? Season = null,
+        string? TmdbId = null);
 
     public sealed record LegacyScoreRequest(
         string? MediaType = null,
@@ -96,7 +100,7 @@ public class SeerrScoringController : ControllerBase
     [HttpPost("seerr/evaluate")]
     [Authorize(Policy = "RequiresElevation")]
     public Task<ActionResult> EvaluateAsync([FromBody] EvaluateRequest request, CancellationToken cancellationToken)
-        => EvaluateCoreAsync(request.Query, request.Category, request.Providers, request.BypassCache, cancellationToken);
+        => EvaluateCoreAsync(request.Query, request.Category, request.Providers, request.BypassCache, request.AltTitle, request.Season, request.TmdbId, cancellationToken);
 
     [HttpGet("arr/upgrade")]
     [HttpPost("arr/upgrade")]
@@ -106,6 +110,9 @@ public class SeerrScoringController : ControllerBase
         [FromQuery] string category = "Series",
         [FromQuery] string providers = "Auto",
         [FromQuery] string? apiKey = null,
+        [FromQuery] string? altTitle = null,
+        [FromQuery] int? season = null,
+        [FromQuery] string? tmdbId = null,
         CancellationToken cancellationToken = default)
     {
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -116,7 +123,7 @@ public class SeerrScoringController : ControllerBase
             return Task.FromResult<ActionResult>(Unauthorized(new { error = "Invalid Arr API key" }));
         }
 
-        return EvaluateCoreAsync(query, category, providers, bypassCache: false, cancellationToken);
+        return EvaluateCoreAsync(query, category, providers, bypassCache: false, altTitle, season, tmdbId, cancellationToken);
     }
 
     private async Task<ActionResult> EvaluateCoreAsync(
@@ -124,6 +131,9 @@ public class SeerrScoringController : ControllerBase
         string category,
         string providersArg,
         bool bypassCache,
+        string? altTitle,
+        int? season,
+        string? tmdbId,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -134,7 +144,7 @@ public class SeerrScoringController : ControllerBase
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         var auto = config.AutoMode ?? new AutoModeSettings();
         var profile = SeerrScoringEngine.ResolveProfile(config, category);
-        var cacheKey = $"{category}|{providersArg}|{query.Trim().ToLowerInvariant()}|{profile.Id}";
+        var cacheKey = $"{category}|{providersArg}|{query.Trim().ToLowerInvariant()}|{altTitle?.Trim().ToLowerInvariant()}|{season}|{tmdbId}|{profile.Id}";
 
         if (!bypassCache && auto.EnableResponseCache && EvalCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTimeOffset.UtcNow)
         {
@@ -212,6 +222,18 @@ public class SeerrScoringController : ControllerBase
             }
         }
 
+        var shouldQueryStreamHub = string.Equals(providersArg, "Auto", StringComparison.OrdinalIgnoreCase)
+            || targetProviders.Any(p => p.Contains("streamhub", StringComparison.OrdinalIgnoreCase)
+                || p.Contains("consumet", StringComparison.OrdinalIgnoreCase)
+                || p.Contains("dexter", StringComparison.OrdinalIgnoreCase)
+                || p.Contains("prowlarr", StringComparison.OrdinalIgnoreCase));
+        if (shouldQueryStreamHub && !(auto.StopOnFirstCutoffMatch && candidates.Count > 0 && SeerrScoringEngine.EvaluateAll(candidates, profile).FirstOrDefault()?.Score.MeetsCutoff == true))
+        {
+            queriedProviders++;
+            var shCandidates = await QueryStreamHubAvailabilityAsync(query, itemType, altTitle, season, tmdbId, cancellationToken).ConfigureAwait(false);
+            candidates.AddRange(shCandidates);
+        }
+
         var ranked = SeerrScoringEngine.EvaluateAll(candidates, profile);
         var winner = ranked.FirstOrDefault();
         var result = new
@@ -253,5 +275,143 @@ public class SeerrScoringController : ControllerBase
         }
 
         return Ok(result);
+    }
+
+    private async Task<List<SeerrScoringEngine.CandidateInfo>> QueryStreamHubAvailabilityAsync(
+        string query,
+        string itemType,
+        string? altTitle,
+        int? season,
+        string? tmdbId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(8));
+            var mediaType = string.Equals(itemType, "Movie", StringComparison.OrdinalIgnoreCase) ? "movie" : "tv";
+            var qs = new List<string>
+            {
+                $"query={Uri.EscapeDataString(query)}",
+                $"mediaType={Uri.EscapeDataString(mediaType)}"
+            };
+            if (!string.IsNullOrWhiteSpace(altTitle)) qs.Add($"altTitle={Uri.EscapeDataString(altTitle)}");
+            if (season is > 0) qs.Add($"season={season.Value}");
+            if (!string.IsNullOrWhiteSpace(tmdbId)) qs.Add($"tmdbId={Uri.EscapeDataString(tmdbId)}");
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:8096/StreamHub/Availability/Check?{string.Join("&", qs)}");
+            var authHeader = Request?.Headers.Authorization.FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(authHeader))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", authHeader);
+            }
+
+            var jfKey = Environment.GetEnvironmentVariable("JELLYFIN_API_KEY");
+            if (string.IsNullOrWhiteSpace(authHeader) && !string.IsNullOrWhiteSpace(jfKey))
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", $"MediaBrowser Token=\"{jfKey}\"");
+            }
+
+            var http = _httpClientFactory.CreateClient();
+            using var resp = await http.SendAsync(req, cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return new List<SeerrScoringEngine.CandidateInfo>();
+            }
+
+            var json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            return MapStreamHubSourcesToCandidates(json, query, mediaType);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "StreamHub availability query failed for {Query}", query);
+            return new List<SeerrScoringEngine.CandidateInfo>();
+        }
+    }
+
+    internal static List<SeerrScoringEngine.CandidateInfo> MapStreamHubSourcesToCandidates(
+        string json,
+        string fallbackQuery,
+        string mediaType)
+    {
+        var result = new List<SeerrScoringEngine.CandidateInfo>();
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return result;
+        }
+
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var el in sources.EnumerateArray())
+        {
+            var available = el.TryGetProperty("available", out var av) && av.ValueKind == JsonValueKind.True;
+            if (!available)
+            {
+                continue;
+            }
+
+            var kind = el.TryGetProperty("kind", out var ke) ? (ke.GetString() ?? string.Empty) : string.Empty;
+            var source = el.TryGetProperty("source", out var se) ? (se.GetString() ?? "streamhub") : "streamhub";
+            if (string.Equals(kind, "library", StringComparison.OrdinalIgnoreCase) &&
+                source.StartsWith("emby:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var title = el.TryGetProperty("title", out var te) ? (te.GetString() ?? fallbackQuery) : fallbackQuery;
+            var height = 0;
+            if (el.TryGetProperty("qualities", out var qe) && qe.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var q in qe.EnumerateArray())
+                {
+                    var raw = (q.GetString() ?? string.Empty).Trim().ToLowerInvariant();
+                    var parsed = raw switch
+                    {
+                        "2160p" or "4k" => 2160,
+                        "1080p" => 1080,
+                        "720p" => 720,
+                        "480p" => 480,
+                        _ => int.TryParse(raw.TrimEnd('p'), out var h) ? h : 0
+                    };
+                    if (parsed > height) height = parsed;
+                }
+            }
+            if (height <= 0) height = 1080;
+
+            var langs = new List<string>();
+            if (el.TryGetProperty("audioLanguages", out var ae) && ae.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var a in ae.EnumerateArray())
+                {
+                    var lv = a.GetString();
+                    if (!string.IsNullOrWhiteSpace(lv)) langs.Add(lv);
+                }
+            }
+            if (langs.Count == 0) langs.Add("jpn");
+
+            var epCount = el.TryGetProperty("episodeCount", out var ee) && ee.TryGetInt32(out var ev) ? ev : (mediaType == "movie" ? 1 : 12);
+            var isRealFile = string.Equals(kind, "indexer", StringComparison.OrdinalIgnoreCase);
+            var priority = isRealFile ? 30 : (source.StartsWith("direct:", StringComparison.OrdinalIgnoreCase) ? 20 : 18);
+
+            result.Add(new SeerrScoringEngine.CandidateInfo(
+                ProviderName: source,
+                ProviderPriority: priority,
+                IsRealFile: isRealFile,
+                QualityHeight: height,
+                Languages: langs.ToArray(),
+                IsFullSeries: mediaType == "movie" || epCount >= 12,
+                IsFullSeason: epCount >= 10 || mediaType == "movie",
+                EpisodeCount: epCount,
+                ExpectedEpisodeCount: mediaType == "movie" ? 1 : 12,
+                Title: title,
+                PayloadUrl: el.TryGetProperty("url", out var ue) ? ue.GetString() : null,
+                MediaType: mediaType));
+        }
+
+        return result;
     }
 }

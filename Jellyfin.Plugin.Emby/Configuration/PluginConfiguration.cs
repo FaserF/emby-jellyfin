@@ -115,18 +115,18 @@ public partial class PluginConfiguration : BasePluginConfiguration
     {
         new SeerrQualityProfile
         {
-            Name = "Anime (DE/EN + Full Series)",
+            Name = "Anime (EN > DE > JA+Sub)",
             Category = "Anime",
             CutoffQuality = "1080p",
-            PreferredLanguages = "de,en,ja",
+            PreferredLanguages = "en,de,ja",
             RealFileWeight = 0,
             StrmFileWeight = 50,
             QualityStepWeight = 150,
             LanguageMatchWeight = 240,
             DualAudioBonus = 150
         },
-        new SeerrQualityProfile { Name = "Movies (DE/EN Real > .strm)", Category = "Movie", CutoffQuality = "1080p", PreferredLanguages = "de,en" },
-        new SeerrQualityProfile { Name = "Series (DE/EN Complete > Partial)", Category = "Series", CutoffQuality = "1080p", PreferredLanguages = "de,en" }
+        new SeerrQualityProfile { Name = "Movies (EN > DE Real > .strm)", Category = "Movie", CutoffQuality = "1080p", PreferredLanguages = "en,de" },
+        new SeerrQualityProfile { Name = "Series (EN > DE Complete > Partial)", Category = "Series", CutoffQuality = "1080p", PreferredLanguages = "en,de" }
     };
 
     public List<SeerrQualityProfile> GetEffectiveQualityProfiles()

@@ -127,4 +127,41 @@ public class SeerrScoringAndPolicyTests
         realDual1080.TotalScore.Should().BeGreaterThan(strmJa1080.TotalScore);
         realJa1080.TotalScore.Should().BeGreaterThan(strmJa720.TotalScore);
     }
+
+    [Fact]
+    public void MapStreamHubSourcesToCandidates_ShouldMapDirectAndIndexerAndRankGermanDualAboveSubStrm()
+    {
+        const string json = """
+        {
+          "sources": [
+            { "source": "direct:dexter", "kind": "streaming", "title": "Wild Last Boss", "available": true, "qualities": ["1080p"], "audioLanguages": ["jpn"], "hasDub": false, "hasSub": true, "episodeCount": 12 },
+            { "source": "altHUB", "kind": "indexer", "title": "A.Wild.Last.Boss.Appeared.S01E01.GERMAN.DL.ANiME.1080p.WEB.H264-GERTv", "available": true, "qualities": ["1080p"], "audioLanguages": ["deu", "jpn"], "hasDub": true, "hasSub": false, "episodeCount": 12 },
+            { "source": "emby:blessed-media", "kind": "library", "title": "Wild Last Boss", "available": true, "qualities": [], "audioLanguages": [], "hasDub": false, "hasSub": true, "episodeCount": 12 }
+          ]
+        }
+        """;
+
+        var candidates = Jellyfin.Plugin.Emby.Controllers.SeerrScoringController.MapStreamHubSourcesToCandidates(json, "Wild Last Boss", "tv");
+        candidates.Should().HaveCount(2);
+        candidates.Select(c => c.ProviderName).Should().Contain(new[] { "direct:dexter", "altHUB" });
+
+        var animeProfile = PluginConfiguration.CreateDefaultQualityProfiles().Single(p => p.Category == "Anime");
+        var ranked = SeerrScoringEngine.EvaluateAll(candidates, animeProfile);
+        ranked[0].Candidate.ProviderName.Should().Be("altHUB");
+        ranked[0].Candidate.IsRealFile.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnimeDefaultProfile_ShouldRankEnglishAboveGermanAboveJapaneseOnly()
+    {
+        var anime = PluginConfiguration.CreateDefaultQualityProfiles().Single(p => p.Category == "Anime");
+        anime.PreferredLanguages.Should().Be("en,de,ja");
+
+        var en = SeerrScoringEngine.ScoreCandidate(new("P1", 10, true, 1080, new[] { "en", "ja" }, true, true, 12, 12, "Show"), anime);
+        var de = SeerrScoringEngine.ScoreCandidate(new("P2", 10, true, 1080, new[] { "de", "ja" }, true, true, 12, 12, "Show"), anime);
+        var ja = SeerrScoringEngine.ScoreCandidate(new("P3", 20, false, 1080, new[] { "ja" }, true, true, 12, 12, "Show"), anime);
+
+        en.TotalScore.Should().BeGreaterThan(de.TotalScore);
+        de.TotalScore.Should().BeGreaterThan(ja.TotalScore);
+    }
 }
