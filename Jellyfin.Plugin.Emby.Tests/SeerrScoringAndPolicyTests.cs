@@ -99,4 +99,32 @@ public class SeerrScoringAndPolicyTests
         effective.Should().HaveCount(1);
         effective[0].CutoffQuality.Should().Be("1080p");
     }
+
+    [Fact]
+    public void AnimeDefaultProfile_ShouldPreferStrmOnTieAndRealOnEnglishOrHigherQuality()
+    {
+        var anime = PluginConfiguration.CreateDefaultQualityProfiles()
+            .Single(p => p.Category == "Anime");
+
+        var strmJa1080 = SeerrScoringEngine.ScoreCandidate(
+            new SeerrScoringEngine.CandidateInfo("StreamHub", 20, IsRealFile: false, 1080, new[] { "ja" }, true, true, 12, 12, "Show"),
+            anime);
+        var realJa1080 = SeerrScoringEngine.ScoreCandidate(
+            new SeerrScoringEngine.CandidateInfo("Local", 10, IsRealFile: true, 1080, new[] { "ja" }, true, true, 12, 12, "Show"),
+            anime);
+        var realEn1080 = SeerrScoringEngine.ScoreCandidate(
+            new SeerrScoringEngine.CandidateInfo("Local", 10, IsRealFile: true, 1080, new[] { "en" }, true, true, 12, 12, "Show"),
+            anime);
+        var realDual1080 = SeerrScoringEngine.ScoreCandidate(
+            new SeerrScoringEngine.CandidateInfo("Local", 10, IsRealFile: true, 1080, new[] { "en", "ja" }, true, true, 12, 12, "Show"),
+            anime);
+        var strmJa720 = SeerrScoringEngine.ScoreCandidate(
+            new SeerrScoringEngine.CandidateInfo("StreamHub", 20, IsRealFile: false, 720, new[] { "ja" }, true, true, 12, 12, "Show"),
+            anime);
+
+        strmJa1080.TotalScore.Should().BeGreaterThan(realJa1080.TotalScore);
+        realEn1080.TotalScore.Should().BeGreaterThan(strmJa1080.TotalScore);
+        realDual1080.TotalScore.Should().BeGreaterThan(strmJa1080.TotalScore);
+        realJa1080.TotalScore.Should().BeGreaterThan(strmJa720.TotalScore);
+    }
 }
