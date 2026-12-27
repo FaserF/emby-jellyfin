@@ -20,21 +20,18 @@
                     <div class="mf-header">
                         <div>
                             <h2 class="sectionTitle mf-title">Media Federation &amp; Bridge</h2>
-                            <p class="mf-subtitle">Unified multi-server federation for Emby, Jellyfin, and Silo with priority deduplication and Seerr integration.</p>
+                            <p class="mf-subtitle">Multi-server federation for Emby, Jellyfin, and Silo with deduplication and Seerr integration.</p>
                         </div>
                         <div class="mf-header-actions">
                             <button is="emby-button" type="button" id="btnRunEmbySyncNow" class="raised mf-btn-sm mf-btn-primary mf-btn-action"><span>Sync Now</span></button>
-                            <button is="emby-button" type="submit" class="raised button-submit mf-btn-sm mf-btn-success mf-btn-action"><span>Save All</span></button>
                         </div>
                     </div>
 
                     <div class="mf-tabs" role="tablist" aria-label="Media Federation sections">
-                        <button type="button" class="mf-tab active" data-fj-tab="servers">Servers &amp; Status</button>
-                        <button type="button" class="mf-tab" data-fj-tab="sync">Sync &amp; Stealth</button>
-                        <button type="button" class="mf-tab" data-fj-tab="seerr">Seerr &amp; Arr Bridge</button>
-                        <button type="button" class="mf-tab" data-fj-tab="scoring">Seerr Profiles &amp; Auto-Mode</button>
-                        <button type="button" class="mf-tab" data-fj-tab="users">User Mapping</button>
-                        <button type="button" class="mf-tab" data-fj-tab="tools">Transfers &amp; Tools</button>
+                        <button type="button" class="mf-tab active" data-fj-tab="servers">Servers</button>
+                        <button type="button" class="mf-tab" data-fj-tab="sync">Sync</button>
+                        <button type="button" class="mf-tab" data-fj-tab="seerr">Connections</button>
+                        <button type="button" class="mf-tab" data-fj-tab="advanced">Advanced</button>
                     </div>
 
                     <!-- TAB 1: SERVERS & STATUS -->
@@ -164,10 +161,13 @@
                         </div>
                     </div>
 
-                    <!-- TAB 4: SEERR PROFILES & AUTO MODE -->
-                    <div class="mf-panel" data-fj-panel="scoring" id="panel-scoring">
+                    <!-- TAB 4: ADVANCED (Profiles, User Mapping, Transfers) -->
+                    <div class="mf-panel" data-fj-panel="advanced" id="panel-advanced">
+                    <details class="fj-section-group" open>
+                        <summary>Profiles &amp; Auto-Mode</summary>
+                    <div id="panel-scoring">
                         <div class="fj-card">
-                            <div class="fj-card-title"><span>Seerr-Style Quality, Language &amp; Completeness Profile</span><span class="fj-pill fj-pill-ok">UI v10</span></div>
+                            <div class="fj-card-title"><span>Seerr-Style Quality, Language &amp; Completeness Profile</span></div>
                             <p class="fj-card-sub">Configure weighted scoring for deduplication and Arr/Seerr auto-upgrades per category.</p>
                             <div class="fj-form-grid">
                                 <div class="fj-field"><label for="selScoringCategory">Category</label><select id="selScoringCategory" class="fj-select"><option value="Anime">Anime</option><option value="Movie">Movie</option><option value="Series">Series</option></select></div>
@@ -216,9 +216,11 @@
                             <pre id="evalResultBox" class="mf-eval-output" role="status" aria-live="polite"></pre>
                         </div>
                     </div>
+                    </details>
 
-                    <!-- TAB 5: USER MAPPING -->
-                    <div class="mf-panel" data-fj-panel="users" id="panel-users">
+                    <details class="fj-section-group">
+                        <summary>User Mapping</summary>
+                    <div id="panel-users">
                         <div class="mf-card">
                             <div class="selectContainer">
                                 <label class="selectLabel" for="selectPrimaryJellyfinUser">Primary Jellyfin User</label>
@@ -233,9 +235,11 @@
                             <button type="button" id="btnAddUserMapping" class="mf-btn-sm mf-btn-primary mf-mt-sm">+ Add User Mapping</button>
                         </div>
                     </div>
+                    </details>
 
-                    <!-- TAB 6: TRANSFERS & TOOLS -->
-                    <div class="mf-panel" data-fj-panel="tools" id="panel-tools">
+                    <details class="fj-section-group">
+                        <summary>Transfers &amp; Tools</summary>
+                    <div id="panel-tools">
                         <div class="mf-card">
                             <strong class="mf-card-heading">Transfer &amp; Download Settings</strong>
                             <div class="mf-grid-3 mf-mt-md">
@@ -248,6 +252,11 @@
                             </div>
                             <div id="embyTransferQueueList" class="mf-muted-line" role="status" aria-live="polite">Loading queue...</div>
                         </div>
+                    </div>
+                    </details>
+                    </div>
+                    <div class="fj-sticky-save">
+                        <button is="emby-button" type="submit" class="raised button-submit mf-btn-sm mf-btn-success mf-btn-action"><span>Save</span></button>
                     </div>
                 </form>
             </div>
