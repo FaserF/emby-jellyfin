@@ -34,7 +34,7 @@ def format_jellyfin_changelog(raw_md: str, fallback: str) -> str:
 
 
 def compute_md5(file_path: str) -> str:
-    hash_md5 = hashlib.md5()
+    hash_md5 = hashlib.md5(usedforsecurity=False)
     with open(file_path, "rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
             hash_md5.update(chunk)

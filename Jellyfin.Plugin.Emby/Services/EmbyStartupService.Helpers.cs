@@ -223,7 +223,9 @@ public partial class EmbyStartupService
         {
             Enabled = true,
             EnablePhotos = false,
+#pragma warning disable CS0618
             EnableInternetProviders = true,
+#pragma warning restore CS0618
             EnableRealtimeMonitor = false,
             EnableLUFSScan = false,
             EnableChapterImageExtraction = false,

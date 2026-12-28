@@ -202,7 +202,9 @@ public class SiloIntegrationTests
     public void BuildFastEmbyLibraryOptions_EnablesInternetProviders()
     {
         var opts = Jellyfin.Plugin.Emby.Services.EmbyStartupService.BuildFastEmbyLibraryOptions("/data/emby/profiles/silo/movies", "Movie");
+#pragma warning disable CS0618
         opts.EnableInternetProviders.Should().BeTrue();
+#pragma warning restore CS0618
         opts.TypeOptions.Should().ContainSingle(t => t.ImageFetchers.Contains("TheMovieDb"));
     }
 
