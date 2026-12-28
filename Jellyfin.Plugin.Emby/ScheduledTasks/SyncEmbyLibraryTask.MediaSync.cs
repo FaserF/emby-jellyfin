@@ -52,10 +52,10 @@ public partial class SyncEmbyLibraryTask
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(m.Id)
                 || IsIgnored(m, ignored)
-                || MediaExclusionFilter.IsExcluded(m.Name, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear)
-                || MediaExclusionFilter.IsExcluded(m.OriginalTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear)
+                || MediaExclusionFilter.IsExcluded(m.Name, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear ?? m.PremiereDate?.Year)
+                || MediaExclusionFilter.IsExcluded(m.OriginalTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear ?? m.PremiereDate?.Year)
                 || !m.IsPlayableRemoteItem()
-                || (profile != null && !profile.MatchesYearFilter(m.ProductionYear)))
+                || (profile != null && !profile.MatchesYearFilter(m.ProductionYear ?? m.PremiereDate?.Year)))
             {
                 continue;
             }

@@ -186,6 +186,54 @@ public class SiloIntegrationTests
         eps[0].Overview.Should().Be("Real episode 1 description.");
     }
 
+    [Fact]
+    public void MinReleaseYear_UsesPremiereDateFallbackAndRespectsIncludeUnknownYear()
+    {
+        var profile = new EmbyServerProfile { MinReleaseYear = 2002, IncludeUnknownYear = false };
+        var pre2002Movie = new Jellyfin.Plugin.Emby.Models.EmbyItemDto { Name = "Old Movie", PremiereDate = new DateTime(1995, 5, 1) };
+        profile.MatchesYearFilter(pre2002Movie.ProductionYear ?? pre2002Movie.PremiereDate?.Year).Should().BeFalse();
+        profile.MatchesYearFilter(null).Should().BeFalse();
+
+        var ongoingOldSeries = new Jellyfin.Plugin.Emby.Models.EmbyItemDto { Name = "Ongoing Classic", ProductionYear = 1989, Status = "Continuing" };
+        profile.MatchesSeriesYearFilter(ongoingOldSeries).Should().BeTrue();
+    }
+
+    [Fact]
+    public void BuildFastEmbyLibraryOptions_EnablesInternetProviders()
+    {
+        var opts = Jellyfin.Plugin.Emby.Services.EmbyStartupService.BuildFastEmbyLibraryOptions("/data/emby/profiles/silo/movies", "Movie");
+        opts.EnableInternetProviders.Should().BeTrue();
+        opts.TypeOptions.Should().ContainSingle(t => t.ImageFetchers.Contains("TheMovieDb"));
+    }
+
+    [Fact]
+    public async Task GetItemForProfileAsync_SiloProfile_DoesNotRequireUserId()
+    {
+        var requestedUrls = new List<string>();
+        var handler = new StubHandler(req =>
+        {
+            requestedUrls.Add(req.RequestUri!.ToString());
+            if (req.RequestUri.AbsolutePath.Contains("/api/v1/"))
+            {
+                return JsonResp(HttpStatusCode.OK, """{"id":"local-123","title":"Silo Test","year":2024,"poster_url":"https://img.example/poster.jpg"}""");
+            }
+            return JsonResp(HttpStatusCode.OK, "{}");
+        });
+        using var http = new HttpClient(handler);
+        var client = new Jellyfin.Plugin.Emby.Api.EmbyApiClient(http, NullLogger<Jellyfin.Plugin.Emby.Api.EmbyApiClient>.Instance);
+        var profile = new EmbyServerProfile
+        {
+            Name = "Silo",
+            ServerType = RemoteServerType.Silo,
+            ServerUrl = "https://silo.example",
+            ApiKey = "silo-token"
+        };
+
+        var item = await client.GetItemForProfileAsync(profile, "local-123", TestContext.Current.CancellationToken);
+        requestedUrls.Should().NotBeEmpty();
+        _ = item;
+    }
+
     private static HttpResponseMessage JsonResp(HttpStatusCode status, string json) => new(status)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")

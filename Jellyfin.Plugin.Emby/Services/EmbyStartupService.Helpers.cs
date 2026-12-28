@@ -217,12 +217,13 @@ public partial class EmbyStartupService
         }
     }
 
-    private static LibraryOptions BuildFastEmbyLibraryOptions(string path, string type)
+    internal static LibraryOptions BuildFastEmbyLibraryOptions(string path, string type)
     {
         return new LibraryOptions
         {
             Enabled = true,
             EnablePhotos = false,
+            EnableInternetProviders = true,
             EnableRealtimeMonitor = false,
             EnableLUFSScan = false,
             EnableChapterImageExtraction = false,

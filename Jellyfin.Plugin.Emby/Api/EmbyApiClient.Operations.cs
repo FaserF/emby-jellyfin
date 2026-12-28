@@ -191,9 +191,10 @@ public sealed partial class EmbyApiClient
     {
         if (string.IsNullOrWhiteSpace(embyItemId)) return null;
         var (baseUrl, token, uid, _) = await EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(uid)) return null;
+        var isSilo = profile.GetEffectiveServerType() == RemoteServerType.Silo;
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(token) || (!isSilo && string.IsNullOrWhiteSpace(uid))) return null;
 
-        if (profile.GetEffectiveServerType() == RemoteServerType.Silo)
+        if (isSilo)
         {
             return await _silo.GetItemAsync(profile, baseUrl, token, embyItemId, cancellationToken).ConfigureAwait(false);
         }
