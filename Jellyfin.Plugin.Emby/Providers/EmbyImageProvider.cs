@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Headers;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Services;
@@ -92,7 +94,8 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
             var now = DateTimeOffset.UtcNow;
             var siloItem = await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(siloItem?.RemotePrimaryImageUrl) &&
-                !EmbyStreamHealthService.IsSignedUrlExpired(siloItem.RemotePrimaryImageUrl, now))
+                !EmbyStreamHealthService.IsSignedUrlExpired(siloItem.RemotePrimaryImageUrl, now) &&
+                await IsImageReachableAsync(_httpClientFactory.CreateClient("Emby"), siloItem.RemotePrimaryImageUrl, cancellationToken).ConfigureAwait(false))
             {
                 list.Add(new RemoteImageInfo
                 {
@@ -104,7 +107,8 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
 
             if (item is Movie or Series &&
                 !string.IsNullOrWhiteSpace(siloItem?.RemoteBackdropImageUrl) &&
-                !EmbyStreamHealthService.IsSignedUrlExpired(siloItem.RemoteBackdropImageUrl, now))
+                !EmbyStreamHealthService.IsSignedUrlExpired(siloItem.RemoteBackdropImageUrl, now) &&
+                await IsImageReachableAsync(_httpClientFactory.CreateClient("Emby"), siloItem.RemoteBackdropImageUrl, cancellationToken).ConfigureAwait(false))
             {
                 list.Add(new RemoteImageInfo
                 {
@@ -132,24 +136,71 @@ public class EmbyImageProvider : IRemoteImageProvider, IHasOrder
         }
 
         var srvType = profile?.GetEffectiveServerType();
-        list.Add(new RemoteImageInfo
-        {
-            ProviderName = Name,
-            Type = ImageType.Primary,
-            Url = client.GetPrimaryImageUrl(baseUrl, embyId, token, serverType: srvType)
-        });
-
-        if (item is Movie or Series)
+        var httpClient = _httpClientFactory.CreateClient("Emby");
+        var primaryUrl = client.GetPrimaryImageUrl(baseUrl, embyId, token, serverType: srvType);
+        if (await IsImageReachableAsync(httpClient, primaryUrl, cancellationToken).ConfigureAwait(false))
         {
             list.Add(new RemoteImageInfo
             {
                 ProviderName = Name,
-                Type = ImageType.Backdrop,
-                Url = client.GetBackdropImageUrl(baseUrl, embyId, token, serverType: srvType)
+                Type = ImageType.Primary,
+                Url = primaryUrl
             });
         }
 
+        if (item is Movie or Series)
+        {
+            var backdropUrl = client.GetBackdropImageUrl(baseUrl, embyId, token, serverType: srvType);
+            if (await IsImageReachableAsync(httpClient, backdropUrl, cancellationToken).ConfigureAwait(false))
+            {
+                list.Add(new RemoteImageInfo
+                {
+                    ProviderName = Name,
+                    Type = ImageType.Backdrop,
+                    Url = backdropUrl
+                });
+            }
+        }
+
         return list;
+    }
+
+    internal static async Task<bool> IsImageReachableAsync(HttpClient httpClient, string url, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var headRequest = new HttpRequestMessage(HttpMethod.Head, url);
+            using var headResponse = await httpClient.SendAsync(headRequest, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            if (headResponse.IsSuccessStatusCode)
+            {
+                return true;
+            }
+
+            if (headResponse.StatusCode is not (HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented))
+            {
+                return false;
+            }
+
+            using var getRequest = new HttpRequestMessage(HttpMethod.Get, url);
+            getRequest.Headers.Range = new RangeHeaderValue(0, 0);
+            using var getResponse = await httpClient.SendAsync(getRequest, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            return getResponse.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken) =>

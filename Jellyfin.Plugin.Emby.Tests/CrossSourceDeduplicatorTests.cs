@@ -294,7 +294,7 @@ public class CrossSourceDeduplicatorTests : IDisposable
     }
 
     [Fact]
-    public void EmbyNfoFormatter_WritesThumbAndFanartUrlsWithoutLocalDownloads()
+    public void EmbyNfoFormatter_WritesDirectCdnUrlsAndOmitsFragileRemoteItemImageUrls()
     {
         var siloMovie = new Jellyfin.Plugin.Emby.Models.EmbyItemDto
         {
@@ -320,8 +320,9 @@ public class CrossSourceDeduplicatorTests : IDisposable
         };
 
         var seriesNfo = EmbyNfoFormatter.FormatSeriesNfo(embySeries, "https://emby.example", "srv-2");
-        seriesNfo.Should().Contain("<thumb aspect=\"poster\">https://emby.example/Items/series-456/Images/Primary?tag=abc123</thumb>");
-        seriesNfo.Should().Contain("<thumb>https://emby.example/Items/series-456/Images/Backdrop/0?tag=bg999</thumb>");
+        seriesNfo.Should().NotContain("/Items/series-456/Images/Primary");
+        seriesNfo.Should().NotContain("/Items/series-456/Images/Backdrop");
+        seriesNfo.Should().NotContain("<fanart>");
     }
 
     [Fact]

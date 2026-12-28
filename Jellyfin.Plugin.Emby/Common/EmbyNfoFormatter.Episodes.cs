@@ -132,23 +132,12 @@ public static partial class EmbyNfoFormatter
 
     private static void AppendEpisodeThumbXml(StringBuilder sb, EmbyItemDto item, string? baseUrl)
     {
+        _ = baseUrl;
         var thumbUrl = !string.IsNullOrWhiteSpace(item.RemotePrimaryImageUrl)
             ? item.RemotePrimaryImageUrl.Trim()
             : null;
-        var trimmedBase = (baseUrl ?? string.Empty).TrimEnd('/');
-        if (thumbUrl == null &&
-            !string.IsNullOrWhiteSpace(trimmedBase) &&
-            !string.IsNullOrWhiteSpace(item.Id) &&
-            !item.Id.StartsWith("episode-", StringComparison.OrdinalIgnoreCase) &&
-            !item.Id.Contains("-tvdb-", StringComparison.OrdinalIgnoreCase) &&
-            item.ImageTags != null &&
-            item.ImageTags.TryGetValue("Primary", out var primaryTag) &&
-            !string.IsNullOrWhiteSpace(primaryTag))
-        {
-            thumbUrl = $"{trimmedBase}/Items/{Uri.EscapeDataString(item.Id)}/Images/Primary?tag={Uri.EscapeDataString(primaryTag)}";
-        }
 
-        if (!string.IsNullOrWhiteSpace(thumbUrl) && !IsExpiringSignedArtworkUrl(thumbUrl))
+        if (!string.IsNullOrWhiteSpace(thumbUrl) && !IsExpiringSignedArtworkUrl(thumbUrl) && !IsRemoteServerItemImageUrl(thumbUrl))
         {
             sb.AppendLine($"  <thumb>{WebUtility.HtmlEncode(thumbUrl)}</thumb>");
         }

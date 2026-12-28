@@ -48,7 +48,7 @@ public class EmbyEpisodeRepairTests : IDisposable
     }
 
     [Fact]
-    public void FormatEpisodeNfo_CleansTitleAndWritesNonExpiringThumb()
+    public void FormatEpisodeNfo_CleansTitleAndOmitsFragileRemoteItemThumb()
     {
         var ep = new EmbyItemDto
         {
@@ -61,7 +61,7 @@ public class EmbyEpisodeRepairTests : IDisposable
 
         var nfo = EmbyNfoFormatter.FormatEpisodeNfo(ep, baseUrl: "https://remote.example");
         Assert.Contains("<title>Five Obstacles</title>", nfo);
-        Assert.Contains("<thumb>https://remote.example/Items/5be60fea38892624df65733d6b7c44e8/Images/Primary?tag=tag123</thumb>", nfo);
+        Assert.DoesNotContain("/Items/5be60fea38892624df65733d6b7c44e8/Images/Primary", nfo);
     }
 
     [Fact]

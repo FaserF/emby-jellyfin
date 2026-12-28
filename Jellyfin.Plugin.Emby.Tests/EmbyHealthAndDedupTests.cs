@@ -196,6 +196,47 @@ public sealed class EmbyHealthAndDedupTests
         finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true); }
     }
 
+    [Fact]
+    public void StripExpiredArtworkFromNfos_ShouldRemoveRemoteItemImageUrlsAndEmptyFanart()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"emby_strip_remote_{Guid.NewGuid():N}");
+        var dir = Path.Combine(tmp, "profiles", "blessed-media", "movies", "Test Movie (2025)");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var nfoPath = Path.Combine(dir, "movie.nfo");
+            File.WriteAllText(nfoPath, "<movie>\n  <title>Test Movie</title>\n  <website>https://remote.example/web/index.html</website>\n  <thumb aspect=\"poster\">https://remote.example/Items/abc123/Images/Primary?tag=xyz</thumb>\n  <fanart>\n    <thumb>https://remote.example/Items/abc123/Images/Backdrop/0?tag=bg1</thumb>\n  </fanart>\n</movie>\n");
+            SyncEmbyLibraryTask.StripExpiredArtworkFromNfos(tmp, NullLogger.Instance).Should().Be(1);
+            var updated = File.ReadAllText(nfoPath);
+            updated.Should().Contain("<website>https://remote.example/web/index.html</website>");
+            updated.Should().NotContain("/Images/");
+            updated.Should().NotContain("<fanart>");
+        }
+        finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true); }
+    }
+
+    [Fact]
+    public async Task IsImageReachableAsync_HandlesOkNotFoundAndMethodNotAllowedRangeFallback()
+    {
+        using var okClient = new HttpClient(new StubHandler(req =>
+            req.Method == HttpMethod.Head
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                : new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+        (await Jellyfin.Plugin.Emby.Providers.EmbyImageProvider.IsImageReachableAsync(okClient, "https://example.invalid/ok.jpg", CancellationToken.None)).Should().BeTrue();
+
+        using var notFoundClient = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        (await Jellyfin.Plugin.Emby.Providers.EmbyImageProvider.IsImageReachableAsync(notFoundClient, "https://example.invalid/missing.jpg", CancellationToken.None)).Should().BeFalse();
+
+        using var fallbackClient = new HttpClient(new StubHandler(req =>
+        {
+            if (req.Method == HttpMethod.Head) return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+            if (req.Method == HttpMethod.Get && req.Headers.Range?.Ranges.Count == 1)
+                return new HttpResponseMessage(HttpStatusCode.PartialContent);
+            return new HttpResponseMessage(HttpStatusCode.BadRequest);
+        }));
+        (await Jellyfin.Plugin.Emby.Providers.EmbyImageProvider.IsImageReachableAsync(fallbackClient, "https://example.invalid/range.jpg", CancellationToken.None)).Should().BeTrue();
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

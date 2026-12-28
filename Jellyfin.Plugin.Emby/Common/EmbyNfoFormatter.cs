@@ -435,44 +435,29 @@ public static partial class EmbyNfoFormatter
 
     private static void AppendArtworkUrlsXml(StringBuilder sb, EmbyItemDto item, string baseUrl)
     {
-        var trimmedBase = (baseUrl ?? string.Empty).TrimEnd('/');
-        string? posterUrl = !string.IsNullOrWhiteSpace(item.RemotePrimaryImageUrl)
+        _ = baseUrl;
+        var posterUrl = !string.IsNullOrWhiteSpace(item.RemotePrimaryImageUrl)
             ? item.RemotePrimaryImageUrl.Trim()
             : null;
-        if (posterUrl == null &&
-            !string.IsNullOrWhiteSpace(trimmedBase) &&
-            !string.IsNullOrWhiteSpace(item.Id) &&
-            item.ImageTags != null &&
-            item.ImageTags.TryGetValue("Primary", out var primaryTag) &&
-            !string.IsNullOrWhiteSpace(primaryTag))
-        {
-            posterUrl = $"{trimmedBase}/Items/{Uri.EscapeDataString(item.Id)}/Images/Primary?tag={Uri.EscapeDataString(primaryTag)}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(posterUrl) && !IsExpiringSignedArtworkUrl(posterUrl))
+        if (!string.IsNullOrWhiteSpace(posterUrl) && !IsExpiringSignedArtworkUrl(posterUrl) && !IsRemoteServerItemImageUrl(posterUrl))
         {
             sb.AppendLine($"  <thumb aspect=\"poster\">{WebUtility.HtmlEncode(posterUrl)}</thumb>");
         }
 
-        string? backdropUrl = !string.IsNullOrWhiteSpace(item.RemoteBackdropImageUrl)
+        var backdropUrl = !string.IsNullOrWhiteSpace(item.RemoteBackdropImageUrl)
             ? item.RemoteBackdropImageUrl.Trim()
             : null;
-        if (backdropUrl == null &&
-            !string.IsNullOrWhiteSpace(trimmedBase) &&
-            !string.IsNullOrWhiteSpace(item.Id) &&
-            item.BackdropImageTags != null &&
-            item.BackdropImageTags.Count > 0 &&
-            !string.IsNullOrWhiteSpace(item.BackdropImageTags[0]))
-        {
-            backdropUrl = $"{trimmedBase}/Items/{Uri.EscapeDataString(item.Id)}/Images/Backdrop/0?tag={Uri.EscapeDataString(item.BackdropImageTags[0])}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(backdropUrl) && !IsExpiringSignedArtworkUrl(backdropUrl))
+        if (!string.IsNullOrWhiteSpace(backdropUrl) && !IsExpiringSignedArtworkUrl(backdropUrl) && !IsRemoteServerItemImageUrl(backdropUrl))
         {
             sb.AppendLine("  <fanart>");
             sb.AppendLine($"    <thumb>{WebUtility.HtmlEncode(backdropUrl)}</thumb>");
             sb.AppendLine("  </fanart>");
         }
     }
+
+    internal static bool IsRemoteServerItemImageUrl(string url) =>
+        !string.IsNullOrWhiteSpace(url) &&
+        url.Contains("/Items/", StringComparison.OrdinalIgnoreCase) &&
+        url.Contains("/Images/", StringComparison.OrdinalIgnoreCase);
 
 }

@@ -207,7 +207,7 @@ public partial class SyncEmbyLibraryTask
         if (!Directory.Exists(scanRoot)) return 0;
 
         var cleaned = 0;
-        var thumbRx = new Regex(@"^\s*<thumb[^>]*>[^<]*(?:\?exp=|&amp;exp=|&exp=|&amp;sig=|&sig=)[^<]*</thumb>\s*\r?\n?", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled);
+        var thumbRx = new Regex(@"^\s*<thumb[^>]*>[^<]*(?:\?exp=|&amp;exp=|&exp=|&amp;sig=|&sig=|/Items/[^<]+/Images/)[^<]*</thumb>\s*\r?\n?", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled);
         var emptyFanartRx = new Regex(@"\s*<fanart>\s*</fanart>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         IEnumerable<string> nfos;
@@ -219,7 +219,9 @@ public partial class SyncEmbyLibraryTask
             try
             {
                 var content = File.ReadAllText(nfo, Encoding.UTF8);
-                if (!content.Contains("exp=", StringComparison.OrdinalIgnoreCase) && !content.Contains("sig=", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!content.Contains("exp=", StringComparison.OrdinalIgnoreCase) &&
+                    !content.Contains("sig=", StringComparison.OrdinalIgnoreCase) &&
+                    !content.Contains("/Images/", StringComparison.OrdinalIgnoreCase)) continue;
                 var updated = emptyFanartRx.Replace(thumbRx.Replace(content, string.Empty), string.Empty);
                 if (!string.Equals(content, updated, StringComparison.Ordinal))
                 {
@@ -230,7 +232,7 @@ public partial class SyncEmbyLibraryTask
             catch (IOException ex) { logger?.LogDebug(ex, "Could not strip expired artwork from {Nfo}", nfo); }
         }
 
-        if (cleaned > 0) logger?.LogInformation("Media Federation: Stripped expired signed artwork URLs from {Count} NFO file(s).", cleaned);
+        if (cleaned > 0) logger?.LogInformation("Media Federation: Stripped expired or fragile remote artwork URLs from {Count} NFO file(s).", cleaned);
         return cleaned;
     }
 
