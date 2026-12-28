@@ -132,7 +132,7 @@ public class UniversalJellyfinEmbyTests
         all.MatchesYearFilter(null).Should().BeTrue();
 
         var after2008 = new EmbyServerProfile { MinReleaseYear = 2008, IncludeUnknownYear = true };
-        after2008.MatchesYearFilter(2008).Should().BeFalse();
+        after2008.MatchesYearFilter(2008).Should().BeTrue();
         after2008.MatchesYearFilter(2007).Should().BeFalse();
         after2008.MatchesYearFilter(2009).Should().BeTrue();
         after2008.MatchesYearFilter(null).Should().BeTrue();

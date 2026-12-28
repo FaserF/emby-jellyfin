@@ -14,9 +14,14 @@ namespace Jellyfin.Plugin.Emby.Common;
 public static class EmbyLocalExclusionPruner
 {
     private static readonly Regex DirYearRx = new(@"\((\d{4})\)", RegexOptions.Compiled);
+    private static readonly Regex DirTmdbIdRx = new(@"\[tmdbid-(\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoStatusRx = new(@"<status>\s*(?:Continuing|Ongoing)\s*</status>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoYearRx = new(@"<year>\s*(\d{4})\s*</year>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoTitleRx = new(@"<title>\s*([^<]+?)\s*</title>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoOriginalTitleRx = new(@"<originaltitle>\s*([^<]+?)\s*</originaltitle>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoTmdbIdRx = new(@"<tmdbid>\s*(\d+)\s*</tmdbid>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoImdbIdRx = new(@"<imdbid>\s*(tt\d+)\s*</imdbid>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoTvdbIdRx = new(@"<tvdbid>\s*(\d+)\s*</tvdbid>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static int PruneLocalDirectories(
         string moviesDir,
@@ -27,25 +32,29 @@ public static class EmbyLocalExclusionPruner
     {
         var removed = 0;
         var profileLabel = profile?.Name ?? "default";
+        var excludedIds = ParseExcludedIds(config.ExcludedTmdbIds);
 
         if (!string.IsNullOrWhiteSpace(moviesDir) && Directory.Exists(moviesDir))
         {
             foreach (var dir in Directory.GetDirectories(moviesDir))
             {
                 var dirName = Path.GetFileName(dir);
-                var (year, nfoTitle, _) = ExtractDirectoryMetadata(dir, isSeries: false);
+                var meta = ExtractDirectoryMetadata(dir, isSeries: false);
 
-                var excluded = MediaExclusionFilter.IsExcluded(dirName, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, year)
-                    || (!string.IsNullOrWhiteSpace(nfoTitle) && MediaExclusionFilter.IsExcluded(nfoTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, year));
+                var idExcluded = IsIdExcluded(excludedIds, meta.TmdbId, meta.ImdbId, meta.TvdbId);
+                var excluded = idExcluded
+                    || MediaExclusionFilter.IsExcluded(dirName, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, meta.Year)
+                    || (!string.IsNullOrWhiteSpace(meta.NfoTitle) && MediaExclusionFilter.IsExcluded(meta.NfoTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, meta.Year))
+                    || (!string.IsNullOrWhiteSpace(meta.NfoOriginalTitle) && MediaExclusionFilter.IsExcluded(meta.NfoOriginalTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, meta.Year));
 
-                var belowMinYear = profile is { MinReleaseYear: > 0 } && !profile.MatchesYearFilter(year);
+                var belowMinYear = profile is { MinReleaseYear: > 0 } && !profile.MatchesYearFilter(meta.Year);
 
                 if (excluded || belowMinYear)
                 {
                     if (TryDeleteDirectory(dir, logger))
                     {
                         removed++;
-                        logger?.LogInformation("Media Federation: Pruned movie '{Dir}' in '{Profile}' (excluded={Excluded}, belowMinYear={BelowMinYear}).", dirName, profileLabel, excluded, belowMinYear);
+                        logger?.LogInformation("Media Federation: Pruned movie '{Dir}' in '{Profile}' (excluded={Excluded}, idExcluded={IdExcluded}, belowMinYear={BelowMinYear}).", dirName, profileLabel, excluded, idExcluded, belowMinYear);
                     }
                 }
             }
@@ -56,14 +65,18 @@ public static class EmbyLocalExclusionPruner
             foreach (var dir in Directory.GetDirectories(tvDir))
             {
                 var dirName = Path.GetFileName(dir);
-                var (year, nfoTitle, isOngoing) = ExtractDirectoryMetadata(dir, isSeries: true);
+                var meta = ExtractDirectoryMetadata(dir, isSeries: true);
 
                 // Exclusions ALWAYS take precedence over Status == "Continuing" / "Ongoing".
-                var policyExcluded = dirName.StartsWith("Unknown Series", StringComparison.OrdinalIgnoreCase)
-                    || MediaExclusionFilter.IsExcluded(dirName, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, year)
-                    || (!string.IsNullOrWhiteSpace(nfoTitle) && MediaExclusionFilter.IsExcluded(nfoTitle, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, year))
-                    || (profile != null && (profile.IsSeriesTitleExcluded(dirName, year)
-                        || (!string.IsNullOrWhiteSpace(nfoTitle) && profile.IsSeriesTitleExcluded(nfoTitle, year))));
+                var idExcluded = IsIdExcluded(excludedIds, meta.TmdbId, meta.ImdbId, meta.TvdbId);
+                var policyExcluded = idExcluded
+                    || dirName.StartsWith("Unknown Series", StringComparison.OrdinalIgnoreCase)
+                    || MediaExclusionFilter.IsExcluded(dirName, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, meta.Year)
+                    || (!string.IsNullOrWhiteSpace(meta.NfoTitle) && MediaExclusionFilter.IsExcluded(meta.NfoTitle, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, meta.Year))
+                    || (!string.IsNullOrWhiteSpace(meta.NfoOriginalTitle) && MediaExclusionFilter.IsExcluded(meta.NfoOriginalTitle, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, meta.Year))
+                    || (profile != null && (profile.IsSeriesTitleExcluded(dirName, meta.Year)
+                        || (!string.IsNullOrWhiteSpace(meta.NfoTitle) && profile.IsSeriesTitleExcluded(meta.NfoTitle, meta.Year))
+                        || (!string.IsNullOrWhiteSpace(meta.NfoOriginalTitle) && profile.IsSeriesTitleExcluded(meta.NfoOriginalTitle, meta.Year))));
 
                 if (!policyExcluded && profile is { MaxEpisodeCount: > 0 })
                 {
@@ -85,7 +98,7 @@ public static class EmbyLocalExclusionPruner
                     continue;
                 }
 
-                if (profile is { MinReleaseYear: > 0 } && !isOngoing && !profile.MatchesYearFilter(year))
+                if (profile is { MinReleaseYear: > 0 } && !meta.IsOngoing && !profile.MatchesYearFilter(meta.Year))
                 {
                     if (TryDeleteDirectory(dir, logger))
                     {
@@ -99,10 +112,14 @@ public static class EmbyLocalExclusionPruner
         return removed;
     }
 
-    internal static (int? Year, string? NfoTitle, bool IsOngoing) ExtractDirectoryMetadata(string dir, bool isSeries)
+    internal static (int? Year, string? NfoTitle, string? NfoOriginalTitle, bool IsOngoing, string? TmdbId, string? ImdbId, string? TvdbId) ExtractDirectoryMetadata(string dir, bool isSeries)
     {
         var isOngoing = false;
         string? nfoTitle = null;
+        string? nfoOriginalTitle = null;
+        string? tmdbId = null;
+        string? imdbId = null;
+        string? tvdbId = null;
         var dirName = Path.GetFileName(dir);
         int? year = null;
 
@@ -110,6 +127,12 @@ public static class EmbyLocalExclusionPruner
         if (m.Success && int.TryParse(m.Groups[1].Value, out var parsedDirYear))
         {
             year = parsedDirYear;
+        }
+
+        var tmDir = DirTmdbIdRx.Match(dirName);
+        if (tmDir.Success)
+        {
+            tmdbId = tmDir.Groups[1].Value;
         }
 
         try
@@ -134,6 +157,24 @@ public static class EmbyLocalExclusionPruner
                     nfoTitle = WebUtility.HtmlDecode(tm.Groups[1].Value).Trim();
                 }
 
+                var otm = NfoOriginalTitleRx.Match(xml);
+                if (otm.Success)
+                {
+                    nfoOriginalTitle = WebUtility.HtmlDecode(otm.Groups[1].Value).Trim();
+                }
+
+                if (string.IsNullOrWhiteSpace(tmdbId))
+                {
+                    var tmdbM = NfoTmdbIdRx.Match(xml);
+                    if (tmdbM.Success) tmdbId = tmdbM.Groups[1].Value.Trim();
+                }
+
+                var imdbM = NfoImdbIdRx.Match(xml);
+                if (imdbM.Success) imdbId = imdbM.Groups[1].Value.Trim();
+
+                var tvdbM = NfoTvdbIdRx.Match(xml);
+                if (tvdbM.Success) tvdbId = tvdbM.Groups[1].Value.Trim();
+
                 if (!year.HasValue)
                 {
                     var ym = NfoYearRx.Match(xml);
@@ -149,7 +190,38 @@ public static class EmbyLocalExclusionPruner
             // Ignore transient NFO read errors
         }
 
-        return (year, nfoTitle, isOngoing);
+        return (year, nfoTitle, nfoOriginalTitle, isOngoing, tmdbId, imdbId, tvdbId);
+    }
+
+    private static HashSet<string> ParseExcludedIds(string? raw)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return set;
+        }
+
+        foreach (var part in raw.Split([',', ';', ' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (part.Length > 0)
+            {
+                set.Add(part);
+            }
+        }
+
+        return set;
+    }
+
+    private static bool IsIdExcluded(HashSet<string> excludedIds, string? tmdbId, string? imdbId, string? tvdbId)
+    {
+        if (excludedIds.Count == 0)
+        {
+            return false;
+        }
+
+        return (!string.IsNullOrWhiteSpace(tmdbId) && excludedIds.Contains(tmdbId))
+            || (!string.IsNullOrWhiteSpace(imdbId) && excludedIds.Contains(imdbId))
+            || (!string.IsNullOrWhiteSpace(tvdbId) && excludedIds.Contains(tvdbId));
     }
 
     private static bool TryDeleteDirectory(string dir, ILogger? logger)

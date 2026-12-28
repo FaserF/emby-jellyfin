@@ -276,12 +276,14 @@ public class EmbyServerProfile
             return IncludeUnknownYear;
         }
 
-        return productionYear.Value > MinReleaseYear;
+        return productionYear.Value >= MinReleaseYear;
     }
 
     public bool MatchesSeriesYearFilter(Models.EmbyItemDto series, IEnumerable<Models.EmbyItemDto>? seriesEpisodes = null)
     {
-        if (IsSeriesTitleExcluded(series.Name, series.ProductionYear ?? series.PremiereDate?.Year))
+        var effectiveYear = series.ProductionYear ?? series.PremiereDate?.Year;
+        if (IsSeriesTitleExcluded(series.Name, effectiveYear)
+            || IsSeriesTitleExcluded(series.OriginalTitle, effectiveYear))
         {
             return false;
         }
@@ -292,7 +294,7 @@ public class EmbyServerProfile
         }
 
         var seriesYear = series.ProductionYear ?? series.PremiereDate?.Year;
-        if (seriesYear is > 0 && seriesYear.Value > MinReleaseYear)
+        if (seriesYear is > 0 && seriesYear.Value >= MinReleaseYear)
         {
             return true;
         }
@@ -308,7 +310,7 @@ public class EmbyServerProfile
             foreach (var ep in seriesEpisodes)
             {
                 var epYear = ep.PremiereDate?.Year ?? ep.ProductionYear;
-                if (epYear is > 0 && epYear.Value > MinReleaseYear)
+                if (epYear is > 0 && epYear.Value >= MinReleaseYear)
                 {
                     return true;
                 }
@@ -326,7 +328,9 @@ public class EmbyServerProfile
 
     public bool MatchesSeriesPolicy(Models.EmbyItemDto series, IReadOnlyCollection<Models.EmbyItemDto>? seriesEpisodes)
     {
-        if (IsSeriesTitleExcluded(series.Name, series.ProductionYear ?? series.PremiereDate?.Year))
+        var effectiveYear = series.ProductionYear ?? series.PremiereDate?.Year;
+        if (IsSeriesTitleExcluded(series.Name, effectiveYear)
+            || IsSeriesTitleExcluded(series.OriginalTitle, effectiveYear))
         {
             return false;
         }

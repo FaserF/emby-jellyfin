@@ -53,6 +53,7 @@ public partial class SyncEmbyLibraryTask
             if (string.IsNullOrWhiteSpace(m.Id)
                 || IsIgnored(m, ignored)
                 || MediaExclusionFilter.IsExcluded(m.Name, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear)
+                || MediaExclusionFilter.IsExcluded(m.OriginalTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear)
                 || !m.IsPlayableRemoteItem()
                 || (profile != null && !profile.MatchesYearFilter(m.ProductionYear)))
             {
@@ -225,6 +226,7 @@ public partial class SyncEmbyLibraryTask
             if (string.IsNullOrWhiteSpace(s.Id)
                 || IsIgnored(s, ignored)
                 || MediaExclusionFilter.IsExcluded(s.Name, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, s.ProductionYear)
+                || MediaExclusionFilter.IsExcluded(s.OriginalTitle, config.ExcludedSeriesTitles, config.ExcludeMakingOfAndBts, s.ProductionYear)
                 || !s.IsPlayableRemoteItem()
                 || sEpisodes == null
                 || sEpisodes.Count == 0

@@ -192,6 +192,126 @@ public class EmbyExclusionHardeningTests
         }
     }
 
+    [Fact]
+    public void PruneLocalDirectories_PrunesExcludedTmdbIdsAndOriginalTitles()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"emby-id-orig-prune-{Guid.NewGuid():N}");
+        var moviesDir = Path.Combine(tempRoot, "movies");
+        var tvDir = Path.Combine(tempRoot, "tv");
+        try
+        {
+            Directory.CreateDirectory(moviesDir);
+            Directory.CreateDirectory(tvDir);
+
+            // Matched by ExcludedTmdbIds via folder tag [tmdbid-820067]
+            var movieByDirTag = Path.Combine(moviesDir, "Some Localized Title (2022) [tmdbid-820067] [EmbyMovie-1]");
+            Directory.CreateDirectory(movieByDirTag);
+
+            // Matched by ExcludedTmdbIds via movie.nfo <tmdbid>
+            var movieByNfoId = Path.Combine(moviesDir, "Another Title (2023) [EmbyMovie-2]");
+            Directory.CreateDirectory(movieByNfoId);
+            File.WriteAllText(
+                Path.Combine(movieByNfoId, "movie.nfo"),
+                "<movie><title>Another Title</title><tmdbid>1153706</tmdbid></movie>",
+                new UTF8Encoding(false));
+
+            // Matched by OriginalTitle via movie.nfo <originaltitle>
+            var movieByOriginalTitle = Path.Combine(moviesDir, "Die Fuenflinge (2022) [tmdbid-999999] [EmbyMovie-3]");
+            Directory.CreateDirectory(movieByOriginalTitle);
+            File.WriteAllText(
+                Path.Combine(movieByOriginalTitle, "movie.nfo"),
+                "<movie><title>Die Fuenflinge</title><originaltitle>Eiga Go-Toubun no Hanayome</originaltitle><tmdbid>999999</tmdbid></movie>",
+                new UTF8Encoding(false));
+
+            // Matched by OriginalTitle via tvshow.nfo <originaltitle>
+            var seriesByOriginalTitle = Path.Combine(tvDir, "Localized Show (2019) [tvdbid-12345] [EmbySeries-1]");
+            Directory.CreateDirectory(seriesByOriginalTitle);
+            File.WriteAllText(
+                Path.Combine(seriesByOriginalTitle, "tvshow.nfo"),
+                "<tvshow><title>Localized Show</title><originaltitle>Go-toubun no Hanayome</originaltitle><status>Continuing</status></tvshow>",
+                new UTF8Encoding(false));
+
+            // Unrelated movie must be preserved
+            var keptMovie = Path.Combine(moviesDir, "Your Name (2016) [tmdbid-372058] [EmbyMovie-4]");
+            Directory.CreateDirectory(keptMovie);
+            File.WriteAllText(
+                Path.Combine(keptMovie, "movie.nfo"),
+                "<movie><title>Your Name</title><originaltitle>Kimi no Na wa.</originaltitle><tmdbid>372058</tmdbid></movie>",
+                new UTF8Encoding(false));
+
+            var config = new PluginConfiguration
+            {
+                ExcludedTmdbIds = "820067,1153706",
+                ExcludedMovieTitles = "The Quintessential Quintuplets;Go-Toubun no Hanayome",
+                ExcludedSeriesTitles = "Go-Toubun no Hanayome"
+            };
+
+            var removed = EmbyLocalExclusionPruner.PruneLocalDirectories(moviesDir, tvDir, config, profile: null);
+
+            removed.Should().Be(4);
+            Directory.Exists(movieByDirTag).Should().BeFalse();
+            Directory.Exists(movieByNfoId).Should().BeFalse();
+            Directory.Exists(movieByOriginalTitle).Should().BeFalse();
+            Directory.Exists(seriesByOriginalTitle).Should().BeFalse();
+            Directory.Exists(keptMovie).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void MatchesSeriesPolicy_BlocksByOriginalTitle_AndQuintupletsVariants()
+    {
+        var profile = new EmbyServerProfile
+        {
+            Name = "TestProfile",
+            ExcludedSeriesTitles = "Go-Toubun no Hanayome"
+        };
+
+        var series = new EmbyItemDto
+        {
+            Id = "200",
+            Name = "Die Fuenflinge",
+            OriginalTitle = "Go-toubun no Hanayome",
+            ProductionYear = 2019,
+            Status = "Continuing"
+        };
+
+        profile.MatchesSeriesPolicy(series, null).Should().BeFalse();
+        profile.MatchesSeriesYearFilter(series, null).Should().BeFalse();
+
+        MediaExclusionFilter.IsExcluded("The Quintessential Quintuplets Movie (2022) [tmdbid-820067]", "The Quintessential Quintuplets", false, 2022).Should().BeTrue();
+        MediaExclusionFilter.IsExcluded("The Quintessential Quintuplets ~ (2023) [tmdbid-1153706]", "The Quintessential Quintuplets", false, 2023).Should().BeTrue();
+        MediaExclusionFilter.IsExcluded("Eiga Go-Toubun no Hanayome", "Go-Toubun no Hanayome", false, 2022).Should().BeTrue();
+    }
+
+    [Fact]
+    public void MinReleaseYear_IsInclusive()
+    {
+        var profile = new EmbyServerProfile
+        {
+            Name = "TestProfile",
+            MinReleaseYear = 2002
+        };
+
+        profile.MatchesYearFilter(2001).Should().BeFalse();
+        profile.MatchesYearFilter(2002).Should().BeTrue();
+        profile.MatchesYearFilter(2003).Should().BeTrue();
+
+        var s2001 = new EmbyItemDto { Id = "1", Name = "Old Show", ProductionYear = 2001 };
+        var s2002 = new EmbyItemDto { Id = "2", Name = "Boundary Show", ProductionYear = 2002 };
+        var s2003 = new EmbyItemDto { Id = "3", Name = "Newer Show", ProductionYear = 2003 };
+
+        profile.MatchesSeriesYearFilter(s2001, null).Should().BeFalse();
+        profile.MatchesSeriesYearFilter(s2002, null).Should().BeTrue();
+        profile.MatchesSeriesYearFilter(s2003, null).Should().BeTrue();
+    }
+
     private sealed class OfflineStubHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
