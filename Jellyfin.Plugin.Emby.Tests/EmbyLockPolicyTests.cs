@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.Emby.Tests;
 public class EmbyLockPolicyTests
 {
     [Fact]
-    public void FormatMovieNfo_LocksOnlyWhenCompleteWithOverviewAndProviderId()
+    public void FormatMovieNfo_NeverLocksSoImageProvidersCanFetchCovers()
     {
         var complete = new EmbyItemDto
         {
@@ -20,7 +20,7 @@ public class EmbyLockPolicyTests
             ProviderIds = new Dictionary<string, string> { { "Tmdb", "27205" } }
         };
         EmbyNfoFormatter.FormatMovieNfo(complete, "https://example.com", "srv1")
-            .Should().Contain("<lockdata>true</lockdata>");
+            .Should().Contain("<lockdata>false</lockdata>");
 
         var missingOverview = new EmbyItemDto
         {
@@ -45,7 +45,7 @@ public class EmbyLockPolicyTests
     }
 
     [Fact]
-    public void FormatEpisodeNfo_LocksOnlyWhenCompleteWithTitleOverviewIdAndNumbers()
+    public void FormatEpisodeNfo_NeverLocksSoImageProvidersCanFetchCovers()
     {
         var complete = new EmbyItemDto
         {
@@ -56,7 +56,7 @@ public class EmbyLockPolicyTests
             Overview = "A detailed synopsis of the first episode.",
             ProviderIds = new Dictionary<string, string> { { "Tvdb", "99999" } }
         };
-        EmbyNfoFormatter.FormatEpisodeNfo(complete).Should().Contain("<lockdata>true</lockdata>");
+        EmbyNfoFormatter.FormatEpisodeNfo(complete).Should().Contain("<lockdata>false</lockdata>");
 
         var genericTitle = new EmbyItemDto
         {
@@ -71,7 +71,7 @@ public class EmbyLockPolicyTests
     }
 
     [Fact]
-    public void FormatSeriesNfo_LocksOnlyWhenComplete()
+    public void FormatSeriesNfo_NeverLocksSoImageProvidersCanFetchCovers()
     {
         var complete = new EmbyItemDto
         {
@@ -82,6 +82,6 @@ public class EmbyLockPolicyTests
             ProviderIds = new Dictionary<string, string> { { "Tvdb", "334824" } }
         };
         EmbyNfoFormatter.FormatSeriesNfo(complete, "https://example.com", "srv1")
-            .Should().Contain("<lockdata>true</lockdata>");
+            .Should().Contain("<lockdata>false</lockdata>");
     }
 }

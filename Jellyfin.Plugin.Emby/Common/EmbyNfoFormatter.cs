@@ -256,8 +256,9 @@ public static partial class EmbyNfoFormatter
     }
 
     /// <summary>
-    /// Determines whether an externally fetched Emby/federation item has complete authoritative metadata
-    /// and should be locked (<c>&lt;lockdata&gt;true&lt;/lockdata&gt;</c>) to prevent redundant local scraping.
+    /// Determines whether an externally fetched Emby/federation item should be locked.
+    /// Always returns <c>false</c> because <c>&lt;lockdata&gt;true&lt;/lockdata&gt;</c> blocks Jellyfin's
+    /// <c>IRemoteImageProvider</c> pipeline from fetching covers for <c>.strm</c> items without embedded local artwork.
     /// </summary>
     public static bool ShouldLockExternalItem(
         string? cleanTitle,
@@ -268,17 +269,8 @@ public static partial class EmbyNfoFormatter
         int? seasonNumber = null,
         int? episodeNumber = null)
     {
-        if (string.IsNullOrWhiteSpace(cleanTitle) || !hasValidOverview || !hasProviderId)
-        {
-            return false;
-        }
-
-        if (isEpisode)
-        {
-            return seasonNumber is >= 0 && episodeNumber is > 0;
-        }
-
-        return !productionYear.HasValue || productionYear.Value > 1900;
+        _ = (cleanTitle, hasValidOverview, hasProviderId, isEpisode, productionYear, seasonNumber, episodeNumber);
+        return false;
     }
 
     public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null)
