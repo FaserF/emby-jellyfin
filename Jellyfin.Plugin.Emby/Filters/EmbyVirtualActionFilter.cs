@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Emby.Api;
+using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Jellyfin.Plugin.Emby.Virtual;
@@ -258,7 +259,7 @@ public sealed class EmbyVirtualActionFilter : IAsyncActionFilter
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Emby virtual search failed for {Term}", searchTerm);
+            _logger.LogDebug(ex, "Emby virtual search failed for {Term}", LogSanitizer.Sanitize(searchTerm));
             return new List<EmbyItemDto>();
         }
     }

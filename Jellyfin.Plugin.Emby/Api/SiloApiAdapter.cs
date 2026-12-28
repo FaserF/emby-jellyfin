@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Microsoft.Extensions.Logging;
@@ -65,7 +66,7 @@ internal sealed partial class SiloApiAdapter
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Silo health probe failed for {Url}", baseUrl);
+            _logger.LogDebug(ex, "Silo health probe failed for {Url}", LogSanitizer.Sanitize(baseUrl));
             return (false, null, ex.Message);
         }
     }
@@ -84,7 +85,7 @@ internal sealed partial class SiloApiAdapter
             using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                _logger.LogWarning("Silo auth failed with HTTP {Status} on {Url}", (int)resp.StatusCode, baseUrl);
+                _logger.LogWarning("Silo auth failed with HTTP {Status} on {Url}", (int)resp.StatusCode, LogSanitizer.Sanitize(baseUrl));
                 return null;
             }
 
@@ -108,7 +109,7 @@ internal sealed partial class SiloApiAdapter
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error authenticating against Silo server {Url}", baseUrl);
+            _logger.LogError(ex, "Error authenticating against Silo server {Url}", LogSanitizer.Sanitize(baseUrl));
             return null;
         }
     }

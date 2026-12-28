@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Microsoft.Extensions.Logging;
@@ -31,7 +32,7 @@ internal sealed partial class SiloApiAdapter
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Silo catalog/items/{Id} failed", itemId);
+            _logger.LogDebug(ex, "Silo catalog/items/{Id} failed", LogSanitizer.Sanitize(itemId));
         }
 
         SiloWatchResponseDto? watch = null;
@@ -48,7 +49,7 @@ internal sealed partial class SiloApiAdapter
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Silo watch/{Id} failed", itemId);
+            _logger.LogDebug(ex, "Silo watch/{Id} failed", LogSanitizer.Sanitize(itemId));
         }
 
         if (detail == null && watch == null)
@@ -166,7 +167,7 @@ internal sealed partial class SiloApiAdapter
         using var startResp = await _httpClient.SendAsync(startReq, cancellationToken).ConfigureAwait(false);
         if (!startResp.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Silo playback/start failed with HTTP {Status} for file {FileId}", (int)startResp.StatusCode, fileId);
+            _logger.LogWarning("Silo playback/start failed with HTTP {Status} for file {FileId}", (int)startResp.StatusCode, LogSanitizer.Sanitize(fileId));
             return null;
         }
 

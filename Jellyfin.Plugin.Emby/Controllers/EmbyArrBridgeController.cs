@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Services;
@@ -37,7 +38,10 @@ public class EmbyArrBridgeController : ControllerBase
     private static bool IsAuthorized(string? apikey, PluginConfiguration cfg)
         => cfg.EnableArrIndexer &&
            !string.IsNullOrWhiteSpace(cfg.ArrApiKey) &&
-           string.Equals(apikey?.Trim(), cfg.ArrApiKey, StringComparison.Ordinal);
+           !string.IsNullOrWhiteSpace(apikey) &&
+           CryptographicOperations.FixedTimeEquals(
+               Encoding.UTF8.GetBytes(apikey.Trim()),
+               Encoding.UTF8.GetBytes(cfg.ArrApiKey.Trim()));
 
     [HttpGet("Newznab")]
     [AllowAnonymous]

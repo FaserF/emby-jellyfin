@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Microsoft.Extensions.Logging;
@@ -326,7 +327,7 @@ public sealed partial class EmbyApiClient
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed fetching remote items ({Types}) from {Url}", includeItemTypes, baseUrl);
+            _logger.LogWarning(ex, "Failed fetching remote items ({Types}) from {Url}", LogSanitizer.Sanitize(includeItemTypes), LogSanitizer.Sanitize(baseUrl));
             LastFetchWasPartial = true;
             return allItems;
         }
@@ -375,7 +376,7 @@ public sealed partial class EmbyApiClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Could not fetch remote item {ItemId} from {Url}", embyItemId, baseUrl);
+            _logger.LogDebug(ex, "Could not fetch remote item {ItemId} from {Url}", LogSanitizer.Sanitize(embyItemId), LogSanitizer.Sanitize(baseUrl));
             return null;
         }
     }

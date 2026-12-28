@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using Microsoft.Extensions.Logging;
@@ -140,7 +141,7 @@ public sealed partial class EmbyApiClient : IDisposable
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Probe failed for {Url}{Prefix}/System/Info/Public", baseUrl, prefix);
+                _logger.LogDebug(ex, "Probe failed for {Url}{Prefix}/System/Info/Public", LogSanitizer.Sanitize(baseUrl), prefix);
             }
         }
 
@@ -267,7 +268,7 @@ public sealed partial class EmbyApiClient : IDisposable
             using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                _logger.LogWarning("{ServerType} AuthenticateByName failed with HTTP {Status} on {Url}", effectiveType, (int)resp.StatusCode, baseUrl);
+                _logger.LogWarning("{ServerType} AuthenticateByName failed with HTTP {Status} on {Url}", effectiveType, (int)resp.StatusCode, LogSanitizer.Sanitize(baseUrl));
                 return null;
             }
 
@@ -276,7 +277,7 @@ public sealed partial class EmbyApiClient : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error authenticating against {ServerType} server {Url}", effectiveType, baseUrl);
+            _logger.LogError(ex, "Error authenticating against {ServerType} server {Url}", effectiveType, LogSanitizer.Sanitize(baseUrl));
             return null;
         }
     }
@@ -306,7 +307,7 @@ public sealed partial class EmbyApiClient : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "QuickConnect Initiate failed on {Url}", baseUrl);
+            _logger.LogWarning(ex, "QuickConnect Initiate failed on {Url}", LogSanitizer.Sanitize(baseUrl));
             return null;
         }
     }
@@ -353,7 +354,7 @@ public sealed partial class EmbyApiClient : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "QuickConnect authentication failed on {Url}", baseUrl);
+            _logger.LogWarning(ex, "QuickConnect authentication failed on {Url}", LogSanitizer.Sanitize(baseUrl));
             return null;
         }
     }

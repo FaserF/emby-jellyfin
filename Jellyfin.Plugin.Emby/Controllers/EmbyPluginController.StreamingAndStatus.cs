@@ -75,7 +75,12 @@ public partial class EmbyPluginController
                 return StatusCode(StatusCodes.Status503ServiceUnavailable, $"Remote server '{profile.Name}' is currently offline or unreachable.");
             }
 
-            return Redirect(targetUrl);
+            if (!IsAllowedStreamRedirectUrl(targetUrl, profile, profiles, Config.GetNormalizedEmbyServerUrl(), out var safeRedirectUri))
+            {
+                return BadRequest("Disallowed remote stream redirect target.");
+            }
+
+            return Redirect(safeRedirectUri.AbsoluteUri);
         }
 
         try
@@ -163,9 +168,50 @@ public partial class EmbyPluginController
                 profile.IsOnline = false;
                 profile.LastError = ex.Message;
             }
-            _logger.LogWarning(ex, "Remote stream failed for item {ItemId} on {Server}", embyItemId, profile?.Name ?? "default");
+            _logger.LogWarning(ex, "Remote stream failed for item {ItemId} on {Server}", LogSanitizer.Sanitize(embyItemId), LogSanitizer.Sanitize(profile?.Name ?? "default"));
             return StatusCode(StatusCodes.Status503ServiceUnavailable, $"Remote server '{profile?.Name ?? "Remote"}' is currently unreachable.");
         }
+    }
+
+    private static bool IsAllowedStreamRedirectUrl(
+        string? targetUrl,
+        EmbyServerProfile? selectedProfile,
+        IReadOnlyList<EmbyServerProfile> profiles,
+        string legacyServerUrl,
+        out Uri safeUri)
+    {
+        safeUri = null!;
+        if (string.IsNullOrWhiteSpace(targetUrl) ||
+            !Uri.TryCreate(targetUrl, UriKind.Absolute, out var candidate) ||
+            (candidate.Scheme != Uri.UriSchemeHttp && candidate.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(candidate.UserInfo))
+        {
+            return false;
+        }
+
+        static bool MatchesOrigin(Uri uri, string? allowedBase)
+        {
+            if (string.IsNullOrWhiteSpace(allowedBase) || !Uri.TryCreate(allowedBase, UriKind.Absolute, out var allowed))
+            {
+                return false;
+            }
+
+            return string.Equals(uri.Scheme, allowed.Scheme, StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(uri.Host, allowed.Host, StringComparison.OrdinalIgnoreCase) &&
+                   uri.Port == allowed.Port;
+        }
+
+        var allowedHit = selectedProfile != null
+            ? MatchesOrigin(candidate, selectedProfile.GetNormalizedUrl())
+            : MatchesOrigin(candidate, legacyServerUrl) || profiles.Any(p => MatchesOrigin(candidate, p.GetNormalizedUrl()));
+
+        if (!allowedHit)
+        {
+            return false;
+        }
+
+        safeUri = candidate;
+        return true;
     }
 
     [HttpPost("seerr/test")]
