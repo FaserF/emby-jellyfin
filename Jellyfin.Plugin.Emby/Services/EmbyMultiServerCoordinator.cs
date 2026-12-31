@@ -42,7 +42,7 @@ public sealed class EmbyMultiServerCoordinator
         return profiles.FirstOrDefault(p => p.Enabled) ?? profiles.FirstOrDefault();
     }
 
-    public EmbyServerProfile? ResolveProfileForItem(string? itemPath, string? serverId = null)
+    public EmbyServerProfile? ResolveProfileForItem(string? itemPath, string? serverId = null, string? shortcutPath = null)
     {
         var profiles = GetOrderedProfiles(includeDisabled: true);
         if (!string.IsNullOrWhiteSpace(itemPath))
@@ -70,6 +70,12 @@ public sealed class EmbyMultiServerCoordinator
             }
         }
 
+        var byShortcut = MatchProfileByShortcutUrl(profiles, shortcutPath);
+        if (byShortcut != null)
+        {
+            return byShortcut;
+        }
+
         // Never cross-route an unmatched /profiles/<slug>/ item to an unrelated server.
         if (!string.IsNullOrWhiteSpace(itemPath) &&
             itemPath.Replace('\\', '/').Contains("/profiles/", StringComparison.OrdinalIgnoreCase))
@@ -78,6 +84,56 @@ public sealed class EmbyMultiServerCoordinator
         }
 
         return profiles.FirstOrDefault(p => p.Enabled) ?? profiles.FirstOrDefault();
+    }
+
+    internal static EmbyServerProfile? MatchProfileByShortcutUrl(
+        IReadOnlyList<EmbyServerProfile> profiles,
+        string? shortcutPath)
+    {
+        if (string.IsNullOrWhiteSpace(shortcutPath) || !Uri.TryCreate(shortcutPath.Trim(), UriKind.Absolute, out var targetUri))
+        {
+            return null;
+        }
+
+        // Honor explicit profileId query param on local plugin proxy URLs.
+        if (targetUri.AbsolutePath.Contains("/api/embyPlugin/stream/", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(targetUri.Query))
+        {
+            foreach (var pair in targetUri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = pair.Split('=', 2);
+                if (kv.Length == 2 && string.Equals(kv[0], "profileId", StringComparison.OrdinalIgnoreCase))
+                {
+                    var wantedId = Uri.UnescapeDataString(kv[1]);
+                    var byId = profiles.FirstOrDefault(p => string.Equals(p.Id, wantedId, StringComparison.OrdinalIgnoreCase));
+                    if (byId != null)
+                    {
+                        return byId;
+                    }
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(targetUri.Host))
+        {
+            return null;
+        }
+
+        foreach (var profile in profiles)
+        {
+            if (string.IsNullOrWhiteSpace(profile.ServerUrl))
+            {
+                continue;
+            }
+
+            if (Uri.TryCreate(profile.ServerUrl.Trim(), UriKind.Absolute, out var srvUri) &&
+                string.Equals(srvUri.Host, targetUri.Host, StringComparison.OrdinalIgnoreCase))
+            {
+                return profile;
+            }
+        }
+
+        return null;
     }
 
     public async Task<EmbyAvailabilityMatch> CheckAvailabilityAcrossServersAsync(

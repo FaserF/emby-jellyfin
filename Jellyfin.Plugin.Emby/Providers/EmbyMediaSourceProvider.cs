@@ -71,7 +71,8 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             return Enumerable.Empty<MediaSourceInfo>();
         }
 
-        var profile = _coordinator?.ResolveProfileForItem(item.Path);
+        var shortcutPath = (item as Video)?.ShortcutPath;
+        var profile = _coordinator?.ResolveProfileForItem(item.Path, shortcutPath: shortcutPath);
         if (profile != null && !profile.Enabled)
         {
             return Enumerable.Empty<MediaSourceInfo>();

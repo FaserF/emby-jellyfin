@@ -218,6 +218,78 @@ public class EmbyPlaybackFixesTests
         }
     }
 
+    [Fact]
+    public void ResolveProfileForItem_MatchesDisabledProfileByShortcutHost()
+    {
+        var primary = new EmbyServerProfile
+        {
+            Id = "primary",
+            Name = "Primary",
+            Enabled = true,
+            Priority = 10,
+            LibraryMode = ProfileLibraryMode.Shared,
+            ServerUrl = "https://primary.example.com"
+        };
+        var disabled = new EmbyServerProfile
+        {
+            Id = "voidmedia",
+            Name = "VoidMedia",
+            Enabled = false,
+            Priority = 30,
+            LibraryMode = ProfileLibraryMode.Shared,
+            ServerUrl = "https://dead.example.invalid"
+        };
+        var cfg = new PluginConfiguration { ServerProfiles = new List<EmbyServerProfile> { primary, disabled } };
+        var coordinator = new EmbyMultiServerCoordinator(
+            new StubHttpClientFactory(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK))),
+            NullLoggerFactory.Instance,
+            NullLogger<EmbyMultiServerCoordinator>.Instance,
+            () => cfg);
+
+        var resolved = coordinator.ResolveProfileForItem(
+            "/data/tv/Show/Specials/S00E25 [EmbyEpisode-abc].strm",
+            shortcutPath: "https://dead.example.invalid/Videos/abc/stream?static=true");
+
+        resolved.Should().NotBeNull();
+        resolved!.Id.Should().Be("voidmedia");
+        resolved.Enabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ResolveProfileForItem_MatchesProfileByProxyQueryId()
+    {
+        var primary = new EmbyServerProfile
+        {
+            Id = "primary",
+            Name = "Primary",
+            Enabled = true,
+            Priority = 10,
+            ServerUrl = "https://primary.example.com"
+        };
+        var disabled = new EmbyServerProfile
+        {
+            Id = "voidmedia",
+            Name = "VoidMedia",
+            Enabled = false,
+            Priority = 30,
+            ServerUrl = "https://dead.example.invalid"
+        };
+        var cfg = new PluginConfiguration { ServerProfiles = new List<EmbyServerProfile> { primary, disabled } };
+        var coordinator = new EmbyMultiServerCoordinator(
+            new StubHttpClientFactory(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK))),
+            NullLoggerFactory.Instance,
+            NullLogger<EmbyMultiServerCoordinator>.Instance,
+            () => cfg);
+
+        var resolved = coordinator.ResolveProfileForItem(
+            "/data/tv/Show/Specials/S00E25 [EmbyEpisode-abc].strm",
+            shortcutPath: "https://stream.example.com/api/embyPlugin/stream/abc/stream.mkv?profileId=voidmedia");
+
+        resolved.Should().NotBeNull();
+        resolved!.Id.Should().Be("voidmedia");
+        resolved.Enabled.Should().BeFalse();
+    }
+
     private sealed class StubHttpClientFactory : IHttpClientFactory
     {
         private readonly HttpMessageHandler _handler;

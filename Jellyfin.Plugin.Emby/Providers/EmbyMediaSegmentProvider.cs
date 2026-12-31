@@ -78,7 +78,13 @@ public class EmbyMediaSegmentProvider : IMediaSegmentProvider
         try
         {
             using var client = new EmbyApiClient(_httpClientFactory.CreateClient("Emby"), _loggerFactory.CreateLogger<EmbyApiClient>());
-            var profile = _coordinator?.ResolveProfileForItem(item.Path);
+            var shortcutPath = (item as Video)?.ShortcutPath;
+            var profile = _coordinator?.ResolveProfileForItem(item.Path, shortcutPath: shortcutPath);
+            if (profile != null && !profile.Enabled)
+            {
+                return Array.Empty<MediaSegmentDto>();
+            }
+
             var embyItem = profile != null
                 ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
                 : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
