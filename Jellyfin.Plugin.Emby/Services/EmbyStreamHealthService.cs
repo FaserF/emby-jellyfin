@@ -281,6 +281,118 @@ public static class EmbyStreamHealthService
         return parent;
     }
 
+    /// <summary>
+    /// Removes .strm/.nfo/-thumb.jpg files across profile and merged library roots whose target URL host
+    /// belongs to a disabled server profile that has exceeded its OfflineCleanupGraceDays.
+    /// </summary>
+    public static int PruneDisabledProfileStrms(
+        PluginConfiguration config,
+        ILogger logger,
+        IEnumerable<string>? extraRoots = null,
+        DateTime? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTime.UtcNow;
+        var disabledHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in config.GetEffectiveServerProfiles(includeDisabled: true))
+        {
+            if (profile.Enabled || profile.OfflineCleanupGraceDays <= 0)
+            {
+                continue;
+            }
+
+            var refUtc = profile.LastOnlineUtc ?? profile.LastSyncUtc;
+            var pastGrace = refUtc.HasValue && (now - refUtc.Value).TotalDays >= profile.OfflineCleanupGraceDays;
+            if (!pastGrace && string.IsNullOrWhiteSpace(profile.LastError))
+            {
+                continue;
+            }
+
+            if (Uri.TryCreate(profile.ServerUrl?.Trim(), UriKind.Absolute, out var srvUri) &&
+                !string.IsNullOrWhiteSpace(srvUri.Host))
+            {
+                disabledHosts.Add(srvUri.Host);
+            }
+        }
+
+        if (disabledHosts.Count == 0)
+        {
+            return 0;
+        }
+
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
+        var profilesDir = Path.Combine(rootDir, "profiles");
+        if (Directory.Exists(profilesDir)) roots.Add(profilesDir);
+        if (extraRoots != null)
+        {
+            foreach (var r in extraRoots.Where(r => !string.IsNullOrWhiteSpace(r) && Directory.Exists(r)))
+            {
+                roots.Add(r.Trim());
+            }
+        }
+
+        var removed = 0;
+        var touchedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in roots)
+        {
+            IEnumerable<string> strms;
+            try
+            {
+                strms = Directory.EnumerateFiles(root, "*.strm", SearchOption.AllDirectories).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogDebug(ex, "EmbyStreamHealthService could not enumerate {Root}", root);
+                continue;
+            }
+
+            foreach (var strm in strms)
+            {
+                if (string.Equals(Path.GetFileName(strm), "trailer.strm", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string url;
+                try
+                {
+                    url = File.ReadAllText(strm).Trim();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !disabledHosts.Contains(uri.Host))
+                {
+                    continue;
+                }
+
+                DeleteStrmAndSidecar(strm, logger);
+                removed++;
+                var parent = Path.GetDirectoryName(strm);
+                if (!string.IsNullOrWhiteSpace(parent))
+                {
+                    touchedDirs.Add(parent);
+                    var seriesRoot = GetSeriesRoot(strm);
+                    if (!string.IsNullOrWhiteSpace(seriesRoot)) touchedDirs.Add(seriesRoot);
+                }
+            }
+        }
+
+        foreach (var dir in touchedDirs.OrderByDescending(d => d.Length))
+        {
+            TryRemoveEmptySeriesDir(dir);
+        }
+
+        if (removed > 0)
+        {
+            logger.LogWarning("EmbyStreamHealthService: pruned {Count} dead disabled-profile STRM(s) for hosts [{Hosts}].", removed, string.Join(", ", disabledHosts));
+        }
+
+        return removed;
+    }
+
     private static void DeleteStrmAndSidecar(string strmPath, ILogger logger)
     {
         try
@@ -288,6 +400,8 @@ public static class EmbyStreamHealthService
             if (File.Exists(strmPath)) File.Delete(strmPath);
             var nfo = Path.ChangeExtension(strmPath, ".nfo");
             if (File.Exists(nfo)) File.Delete(nfo);
+            var thumb = Path.ChangeExtension(strmPath, null) + "-thumb.jpg";
+            if (File.Exists(thumb)) File.Delete(thumb);
         }
         catch (Exception ex)
         {
@@ -299,8 +413,17 @@ public static class EmbyStreamHealthService
     {
         if (!Directory.Exists(seriesDir)) return false;
         var hasMedia = Directory.EnumerateFiles(seriesDir, "*.*", SearchOption.AllDirectories)
-            .Any(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase) &&
-                      !string.Equals(Path.GetFileName(f), "trailer.strm", StringComparison.OrdinalIgnoreCase));
+            .Any(f =>
+            {
+                var ext = Path.GetExtension(f);
+                var isVideo = ext.Equals(".mkv", StringComparison.OrdinalIgnoreCase) ||
+                              ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+                              ext.Equals(".avi", StringComparison.OrdinalIgnoreCase) ||
+                              ext.Equals(".m4v", StringComparison.OrdinalIgnoreCase);
+                return isVideo ||
+                       (ext.Equals(".strm", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(Path.GetFileName(f), "trailer.strm", StringComparison.OrdinalIgnoreCase));
+            });
         if (hasMedia) return false;
 
         try

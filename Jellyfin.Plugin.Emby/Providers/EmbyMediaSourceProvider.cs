@@ -34,8 +34,10 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
     public int Order => -100;
 
     private static readonly ConcurrentDictionary<string, (IReadOnlyList<MediaSourceInfo> Sources, DateTime CachedAt)> _sourceCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DateTime> _negativeCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, Task<IReadOnlyList<MediaSourceInfo>>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan LookupTimeout = TimeSpan.FromSeconds(8);
     internal const string DynamicSourceIdMarker = "_emby_";
 
@@ -92,6 +94,11 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             return cached.Sources.Select((s, i) => CloneMediaSource(s, BuildDynamicSourceId(item.Id, i), _httpContextAccessor, cfg.PublicServerUrl)).ToList();
         }
 
+        if (_negativeCache.TryGetValue(cacheKey, out var failedAt) && DateTime.UtcNow - failedAt < NegativeCacheTtl)
+        {
+            return Enumerable.Empty<MediaSourceInfo>();
+        }
+
         try
         {
             var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -101,15 +108,24 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             var completed = await Task.WhenAny(lookupTask, Task.Delay(Timeout.Infinite, timeoutCts.Token)).ConfigureAwait(false);
             if (completed != lookupTask)
             {
+                _negativeCache[cacheKey] = DateTime.UtcNow;
                 _logger.LogWarning("EmbyMediaSourceProvider timed out ({Timeout}s) for {ItemId} on {Profile}", LookupTimeout.TotalSeconds, LogSanitizer.Sanitize(embyId), LogSanitizer.Sanitize(profile?.Name ?? "default"));
                 return Enumerable.Empty<MediaSourceInfo>();
             }
 
             var resolved = await lookupTask.ConfigureAwait(false);
+            if (resolved.Count == 0)
+            {
+                _negativeCache[cacheKey] = DateTime.UtcNow;
+                return Enumerable.Empty<MediaSourceInfo>();
+            }
+
+            _negativeCache.TryRemove(cacheKey, out _);
             return resolved.Select((s, i) => CloneMediaSource(s, BuildDynamicSourceId(item.Id, i), _httpContextAccessor, config.PublicServerUrl)).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            _negativeCache[cacheKey] = DateTime.UtcNow;
             _logger.LogWarning(ex, "EmbyMediaSourceProvider failed for {ItemId} on {Profile}", LogSanitizer.Sanitize(embyId), LogSanitizer.Sanitize(profile?.Name ?? "default"));
             return Enumerable.Empty<MediaSourceInfo>();
         }
@@ -454,28 +470,12 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             RunTimeTicks = src.RunTimeTicks,
             MediaStreams = src.MediaStreams?.Select(s => new MediaStream
             {
-                Type = s.Type,
-                Index = s.Index,
-                Codec = s.Codec,
-                Width = s.Width,
-                Height = s.Height,
-                BitRate = s.BitRate,
-                AverageFrameRate = s.AverageFrameRate,
-                RealFrameRate = s.RealFrameRate,
-                Profile = s.Profile,
-                Level = s.Level,
-                PixelFormat = s.PixelFormat,
-                AspectRatio = s.AspectRatio,
-                Channels = s.Channels,
-                ChannelLayout = s.ChannelLayout,
-                SampleRate = s.SampleRate,
-                Language = s.Language,
-                Title = s.Title,
-                IsDefault = s.IsDefault,
-                IsForced = s.IsForced,
-                IsExternal = s.IsExternal,
-                DeliveryMethod = s.DeliveryMethod,
-                DeliveryUrl = s.DeliveryUrl
+                Type = s.Type, Index = s.Index, Codec = s.Codec, Width = s.Width, Height = s.Height,
+                BitRate = s.BitRate, AverageFrameRate = s.AverageFrameRate, RealFrameRate = s.RealFrameRate,
+                Profile = s.Profile, Level = s.Level, PixelFormat = s.PixelFormat, AspectRatio = s.AspectRatio,
+                Channels = s.Channels, ChannelLayout = s.ChannelLayout, SampleRate = s.SampleRate,
+                Language = s.Language, Title = s.Title, IsDefault = s.IsDefault, IsForced = s.IsForced,
+                IsExternal = s.IsExternal, DeliveryMethod = s.DeliveryMethod, DeliveryUrl = s.DeliveryUrl
             }).ToList()
         };
     }

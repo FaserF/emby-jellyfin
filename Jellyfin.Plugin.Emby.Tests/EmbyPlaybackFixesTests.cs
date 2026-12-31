@@ -290,6 +290,109 @@ public class EmbyPlaybackFixesTests
         resolved.Enabled.Should().BeFalse();
     }
 
+    [Fact]
+    public void PruneDisabledProfileStrms_RemovesDeadHostAndSidecars_PreservesRealVideoAndEnabledHost()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"emby-prune-{Guid.NewGuid():N}");
+        try
+        {
+            var mergedTv = Path.Combine(tempRoot, "tv");
+            var showDir = Path.Combine(mergedTv, "Test Show");
+            var specDir = Path.Combine(showDir, "Specials");
+            var s1Dir = Path.Combine(showDir, "Season 01");
+            Directory.CreateDirectory(specDir);
+            Directory.CreateDirectory(s1Dir);
+
+            var deadStrm = Path.Combine(specDir, "S00E01 [EmbyEpisode-dead1].strm");
+            File.WriteAllText(deadStrm, "https://dead.example.invalid/Videos/dead1/stream?static=true");
+            File.WriteAllText(Path.ChangeExtension(deadStrm, ".nfo"), "<episodedetails />");
+            File.WriteAllText(Path.ChangeExtension(deadStrm, null) + "-thumb.jpg", "jpg");
+
+            var liveStrm = Path.Combine(s1Dir, "S01E01 [EmbyEpisode-live1].strm");
+            File.WriteAllText(liveStrm, "https://live.example.com/Videos/live1/stream?static=true");
+            var realMkv = Path.Combine(s1Dir, "S01E02.mkv");
+            File.WriteAllText(realMkv, "mkv");
+
+            var cfg = new PluginConfiguration
+            {
+                StrmLibraryPath = Path.Combine(tempRoot, "emby"),
+                ServerProfiles = new List<EmbyServerProfile>
+                {
+                    new()
+                    {
+                        Id = "live",
+                        Name = "Live",
+                        Enabled = true,
+                        ServerUrl = "https://live.example.com"
+                    },
+                    new()
+                    {
+                        Id = "dead",
+                        Name = "Dead",
+                        Enabled = false,
+                        OfflineCleanupGraceDays = 7,
+                        LastOnlineUtc = DateTime.UtcNow.AddDays(-10),
+                        LastError = "Connection refused",
+                        ServerUrl = "https://dead.example.invalid"
+                    }
+                }
+            };
+
+            var removed = EmbyStreamHealthService.PruneDisabledProfileStrms(cfg, NullLogger.Instance, new[] { mergedTv });
+
+            removed.Should().Be(1);
+            File.Exists(deadStrm).Should().BeFalse();
+            File.Exists(Path.ChangeExtension(deadStrm, ".nfo")).Should().BeFalse();
+            File.Exists(Path.ChangeExtension(deadStrm, null) + "-thumb.jpg").Should().BeFalse();
+            Directory.Exists(specDir).Should().BeFalse();
+            File.Exists(liveStrm).Should().BeTrue();
+            File.Exists(realMkv).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task MediaSourceProvider_NegativeCache_SkipsRepeatedUpstreamCallsOnEmptyResponse()
+    {
+        var calls = 0;
+        var profile = new EmbyServerProfile
+        {
+            Id = "neg-test",
+            Name = "Neg Test",
+            Enabled = true,
+            LibraryMode = ProfileLibraryMode.Dedicated,
+            ServerUrl = "https://neg.example.invalid",
+            ApiKey = "k",
+            UserId = "u"
+        };
+        var cfg = new PluginConfiguration { ServerProfiles = new List<EmbyServerProfile> { profile } };
+        var handler = new StubHttpHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        var factory = new StubHttpClientFactory(handler);
+        var coordinator = new EmbyMultiServerCoordinator(factory, NullLoggerFactory.Instance, NullLogger<EmbyMultiServerCoordinator>.Instance, () => cfg);
+        var provider = new EmbyMediaSourceProvider(factory, NullLogger<EmbyMediaSourceProvider>.Instance, NullLoggerFactory.Instance, coordinator);
+
+        var ep = new Episode
+        {
+            Id = Guid.NewGuid(),
+            Name = "Missing Ep",
+            Path = $"/data/emby/profiles/neg-test/tv/Show/Season 01/S01E01 [EmbyEpisode-neg-{Guid.NewGuid():N}].strm"
+        };
+
+        (await provider.GetMediaSources(ep, CancellationToken.None)).Should().BeEmpty();
+        var callsAfterFirst = calls;
+        callsAfterFirst.Should().BeGreaterThan(0);
+
+        (await provider.GetMediaSources(ep, CancellationToken.None)).Should().BeEmpty();
+        calls.Should().Be(callsAfterFirst);
+    }
+
     private sealed class StubHttpClientFactory : IHttpClientFactory
     {
         private readonly HttpMessageHandler _handler;

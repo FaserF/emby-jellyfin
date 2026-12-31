@@ -131,6 +131,20 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
                         changedProfiles.Add(profile);
                     }
                 }, cancellationToken).ConfigureAwait(false);
+
+                // Also prune dead/disabled profiles past their offline grace period (including merged /data/tv & /data/movies).
+                var allProfiles = _coordinator?.GetOrderedProfiles(includeDisabled: true) ?? Array.Empty<EmbyServerProfile>();
+                foreach (var disabled in allProfiles.Where(p => !p.Enabled && p.OfflineCleanupGraceDays > 0))
+                {
+                    var refUtc = disabled.LastOnlineUtc ?? disabled.LastSyncUtc;
+                    if (refUtc.HasValue && (DateTime.UtcNow - refUtc.Value).TotalDays >= disabled.OfflineCleanupGraceDays)
+                    {
+                        changes += CleanupOfflineProfileStorage(config, disabled, _logger);
+                    }
+                }
+
+                var mergedRoots = new[] { "/data/tv", "/data/movies" }.Where(Directory.Exists).ToArray();
+                changes += EmbyStreamHealthService.PruneDisabledProfileStrms(config, _logger, mergedRoots);
             }
             else
             {
