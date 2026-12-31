@@ -36,6 +36,13 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
     private static readonly ConcurrentDictionary<string, (IReadOnlyList<MediaSourceInfo> Sources, DateTime CachedAt)> _sourceCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, Task<IReadOnlyList<MediaSourceInfo>>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan LookupTimeout = TimeSpan.FromSeconds(8);
+    internal const string DynamicSourceIdMarker = "_emby_";
+
+    public static string BuildDynamicSourceId(Guid itemId, int sourceIndex) => $"{itemId:N}{DynamicSourceIdMarker}{sourceIndex}";
+
+    public static bool IsDynamicEmbySourceId(string? sourceId) =>
+        !string.IsNullOrWhiteSpace(sourceId) && sourceId.Contains(DynamicSourceIdMarker, StringComparison.OrdinalIgnoreCase);
 
     public EmbyMediaSourceProvider(
         IHttpClientFactory httpClientFactory,
@@ -81,28 +88,28 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
         if (_sourceCache.TryGetValue(cacheKey, out var cached) && DateTime.UtcNow - cached.CachedAt < CacheTtl)
         {
             var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-            return cached.Sources.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}", _httpContextAccessor, cfg.PublicServerUrl)).ToList();
+            return cached.Sources.Select((s, i) => CloneMediaSource(s, BuildDynamicSourceId(item.Id, i), _httpContextAccessor, cfg.PublicServerUrl)).ToList();
         }
 
         try
         {
             var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+            timeoutCts.CancelAfter(LookupTimeout);
             var lookupTask = _inFlight.GetOrAdd(cacheKey, _ => FetchMediaSourcesCoreAsync(item, embyId, profile, config, cacheKey));
             var completed = await Task.WhenAny(lookupTask, Task.Delay(Timeout.Infinite, timeoutCts.Token)).ConfigureAwait(false);
             if (completed != lookupTask)
             {
-                _logger.LogDebug("EmbyMediaSourceProvider timed out (3s) for {ItemId}", embyId);
+                _logger.LogWarning("EmbyMediaSourceProvider timed out ({Timeout}s) for {ItemId} on {Profile}", LookupTimeout.TotalSeconds, LogSanitizer.Sanitize(embyId), LogSanitizer.Sanitize(profile?.Name ?? "default"));
                 return Enumerable.Empty<MediaSourceInfo>();
             }
 
             var resolved = await lookupTask.ConfigureAwait(false);
-            return resolved.Select((s, i) => CloneMediaSource(s, i == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{i}", _httpContextAccessor, config.PublicServerUrl)).ToList();
+            return resolved.Select((s, i) => CloneMediaSource(s, BuildDynamicSourceId(item.Id, i), _httpContextAccessor, config.PublicServerUrl)).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "EmbyMediaSourceProvider failed for {ItemId}", embyId);
+            _logger.LogWarning(ex, "EmbyMediaSourceProvider failed for {ItemId} on {Profile}", LogSanitizer.Sanitize(embyId), LogSanitizer.Sanitize(profile?.Name ?? "default"));
             return Enumerable.Empty<MediaSourceInfo>();
         }
     }
@@ -119,7 +126,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
             using var client = new EmbyApiClient(
                 _httpClientFactory.CreateClient("Emby"),
                 _loggerFactory.CreateLogger<EmbyApiClient>());
-            using var fetchCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var fetchCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var cancellationToken = fetchCts.Token;
 
             var (baseUrl, token, _, _) = profile != null
@@ -170,9 +177,10 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                 }
                 var profileQuery = queryParts.Count > 0 ? $"?{string.Join("&", queryParts)}" : string.Empty;
 
+                var useProxy = isSilo || profile?.ProxyStreams == true || !config.UseDirectEmbyStreamUrls;
                 string streamUrl;
                 bool isDirectPlayContainer;
-                if (!isSilo && config.UseDirectEmbyStreamUrls)
+                if (!useProxy)
                 {
                     streamUrl = client.GetDirectStreamUrl(baseUrl, embyId, token, profile?.GetEffectiveServerType(), mediaSourceIdArg);
                     isDirectPlayContainer = true;
@@ -295,14 +303,9 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                             }
 
                             var isExt = es.IsExternal;
-                            var subUrl = isSilo
-                                ? null
-                                : $"{baseUrl.TrimEnd('/')}{apiPrefix}/Videos/{Uri.EscapeDataString(embyId)}/{Uri.EscapeDataString(embySource.Id ?? embyId)}/Subtitles/{es.Index}/Stream.{es.Codec ?? "srt"}?api_key={Uri.EscapeDataString(token)}";
-
-                            var isTextSub = es.IsTextSubtitleStream ||
-                                            string.Equals(es.Codec, "subrip", StringComparison.OrdinalIgnoreCase) ||
-                                            string.Equals(es.Codec, "srt", StringComparison.OrdinalIgnoreCase) ||
-                                            string.Equals(es.Codec, "vtt", StringComparison.OrdinalIgnoreCase);
+                            var subUrl = isExt && !useProxy
+                                ? $"{baseUrl.TrimEnd('/')}{apiPrefix}/Videos/{Uri.EscapeDataString(embyId)}/{Uri.EscapeDataString(embySource.Id ?? embyId)}/Subtitles/{es.Index}/Stream.{es.Codec ?? "srt"}?api_key={Uri.EscapeDataString(token)}"
+                                : null;
 
                             streams.Add(new MediaStream
                             {
@@ -314,7 +317,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                                 IsDefault = es.IsDefault,
                                 IsForced = es.IsForced,
                                 IsExternal = isExt,
-                                DeliveryMethod = !string.IsNullOrWhiteSpace(subUrl) && (isExt || isTextSub)
+                                DeliveryMethod = !string.IsNullOrWhiteSpace(subUrl)
                                     ? MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.External
                                     : MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.Embed,
                                 DeliveryUrl = subUrl
@@ -348,7 +351,7 @@ public class EmbyMediaSourceProvider : IMediaSourceProvider, IHasOrder
                     defaultAudioIdx = 1;
                 }
 
-                var sourceId = sourceIndex == 0 ? item.Id.ToString("N") : $"{item.Id:N}_{sourceIndex}";
+                var sourceId = BuildDynamicSourceId(item.Id, sourceIndex);
                 var videoStream = streams.FirstOrDefault(s => s.Type == MediaStreamType.Video);
                 var resLabel = videoStream != null && videoStream.Height.HasValue
                     ? $"{videoStream.Height}p"

@@ -1,0 +1,235 @@
+using System.Net;
+using System.Text;
+using FluentAssertions;
+using Jellyfin.Plugin.Emby.Configuration;
+using Jellyfin.Plugin.Emby.Controllers;
+using Jellyfin.Plugin.Emby.Filters;
+using Jellyfin.Plugin.Emby.Models;
+using Jellyfin.Plugin.Emby.Providers;
+using Jellyfin.Plugin.Emby.Services;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Model.Dlna;
+using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.MediaInfo;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.Emby.Tests;
+
+public class EmbyPlaybackFixesTests
+{
+    [Fact]
+    public void EmbyServerProfile_ProxyStreams_DefaultsToFalse()
+    {
+        var profile = new EmbyServerProfile();
+        profile.ProxyStreams.Should().BeFalse();
+    }
+
+    [Fact]
+    public void DynamicSourceId_IsDistinctFromPrimaryItemId()
+    {
+        var itemId = Guid.NewGuid();
+        var dynamicId = EmbyMediaSourceProvider.BuildDynamicSourceId(itemId, 0);
+
+        dynamicId.Should().NotBe(itemId.ToString("N"));
+        EmbyMediaSourceProvider.IsDynamicEmbySourceId(dynamicId).Should().BeTrue();
+        EmbyMediaSourceProvider.IsDynamicEmbySourceId(itemId.ToString("N")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void DeduplicateEmbyMediaSources_DropsStrmPlaceholderWhenDynamicPresent()
+    {
+        var itemId = Guid.NewGuid();
+        var dynamicId = EmbyMediaSourceProvider.BuildDynamicSourceId(itemId, 0);
+        var response = new PlaybackInfoResponse
+        {
+            MediaSources = new List<MediaSourceInfo>
+            {
+                new()
+                {
+                    Id = itemId.ToString("N"),
+                    Size = 118,
+                    Path = "https://stream.example.com/api/embyPlugin/stream/abc/stream.mkv?profileId=p1"
+                },
+                new()
+                {
+                    Id = dynamicId,
+                    Size = 207_268_034,
+                    Path = "https://stream.example.com/api/embyPlugin/stream/abc/stream.mkv?profileId=p1"
+                }
+            }
+        };
+
+        EmbyVirtualActionFilter.DeduplicateEmbyMediaSources(response);
+
+        response.MediaSources.Should().ContainSingle(s => s.Id == dynamicId);
+    }
+
+    [Fact]
+    public void DeduplicateEmbyMediaSources_KeepsStrmFallbackWhenNoDynamicSource()
+    {
+        var itemId = Guid.NewGuid();
+        var response = new PlaybackInfoResponse
+        {
+            MediaSources = new List<MediaSourceInfo>
+            {
+                new()
+                {
+                    Id = itemId.ToString("N"),
+                    Size = 118,
+                    Path = "https://stream.example.com/api/embyPlugin/stream/abc/stream.mkv?profileId=p1"
+                }
+            }
+        };
+
+        EmbyVirtualActionFilter.DeduplicateEmbyMediaSources(response);
+
+        response.MediaSources.Should().ContainSingle(s => s.Id == itemId.ToString("N"));
+    }
+
+    [Fact]
+    public void DeduplicateEmbyMediaSources_PreservesLocalRealFile()
+    {
+        var itemId = Guid.NewGuid();
+        var dynamicId = EmbyMediaSourceProvider.BuildDynamicSourceId(itemId, 0);
+        var response = new PlaybackInfoResponse
+        {
+            MediaSources = new List<MediaSourceInfo>
+            {
+                new()
+                {
+                    Id = itemId.ToString("N"),
+                    Size = 500_000_000,
+                    Path = "/data/tv/Show/S01E01.mkv"
+                },
+                new()
+                {
+                    Id = dynamicId,
+                    Size = 207_268_034,
+                    Path = "https://stream.example.com/api/embyPlugin/stream/abc/stream.mkv?profileId=p1"
+                }
+            }
+        };
+
+        EmbyVirtualActionFilter.DeduplicateEmbyMediaSources(response);
+
+        response.MediaSources.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task MediaSourceProvider_ProxyStreams_HidesUpstreamKeyAndKeepsEmbeddedSubs()
+    {
+        var profile = new EmbyServerProfile
+        {
+            Id = "test-proxy",
+            Name = "Proxy Test",
+            Enabled = true,
+            ProxyStreams = true,
+            ServerType = RemoteServerType.Jellyfin,
+            LibraryMode = ProfileLibraryMode.Dedicated,
+            ServerUrl = "https://upstream.example.invalid",
+            ApiKey = "secret-upstream-key",
+            UserId = "user-1"
+        };
+        var cfg = new PluginConfiguration
+        {
+            PublicServerUrl = "https://jellyfin.example.com",
+            UseDirectEmbyStreamUrls = true,
+            ServerProfiles = new List<EmbyServerProfile> { profile }
+        };
+
+        var json = """
+        {
+          "Id": "ep12345",
+          "Name": "Episode 1",
+          "Type": "Episode",
+          "RunTimeTicks": 14300000000,
+          "MediaSources": [
+            {
+              "Id": "ep12345",
+              "Container": "mkv",
+              "Size": 207268034,
+              "Bitrate": 1159484,
+              "MediaStreams": [
+                { "Index": 0, "Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080, "IsDefault": true },
+                { "Index": 1, "Type": "Audio", "Codec": "aac", "Language": "jpn", "Channels": 2, "IsDefault": true },
+                { "Index": 2, "Type": "Subtitle", "Codec": "ass", "Language": "eng", "IsDefault": true, "IsExternal": false, "IsTextSubtitleStream": true }
+              ]
+            }
+          ]
+        }
+        """;
+
+        var prevInstance = Plugin.Instance;
+        try
+        {
+            var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+            var factory = new StubHttpClientFactory(handler);
+            var coordinator = new EmbyMultiServerCoordinator(
+                factory,
+                NullLoggerFactory.Instance,
+                NullLogger<EmbyMultiServerCoordinator>.Instance,
+                () => cfg);
+            var provider = new EmbyMediaSourceProvider(
+                factory,
+                NullLogger<EmbyMediaSourceProvider>.Instance,
+                NullLoggerFactory.Instance,
+                coordinator);
+
+            // Seed configuration on Plugin if an instance exists; otherwise test uses default cfg
+            // so assert via the dynamic ID and subtitle invariants when profile resolves.
+            if (prevInstance != null)
+            {
+                prevInstance.Configuration.PublicServerUrl = cfg.PublicServerUrl;
+                prevInstance.Configuration.UseDirectEmbyStreamUrls = true;
+                prevInstance.Configuration.ServerProfiles = cfg.ServerProfiles;
+            }
+
+            var ep = new Episode
+            {
+                Id = Guid.NewGuid(),
+                Name = "Ep 1",
+                Path = "/data/emby/profiles/proxy-test/tv/Show/Season 01/S01E01 [EmbyEpisode-ep12345].strm"
+            };
+
+            var sources = (await provider.GetMediaSources(ep, CancellationToken.None)).ToList();
+            sources.Should().ContainSingle();
+
+            var src = sources[0];
+            EmbyMediaSourceProvider.IsDynamicEmbySourceId(src.Id).Should().BeTrue();
+            src.Id.Should().NotBe(ep.Id.ToString("N"));
+            src.Path.Should().NotContain("upstream.example.invalid");
+            src.Path.Should().NotContain("secret-upstream-key");
+            src.Path.Should().Contain("/api/embyPlugin/stream/ep12345/stream.mkv?profileId=test-proxy");
+
+            var sub = src.MediaStreams.Single(s => s.Type == MediaStreamType.Subtitle);
+            sub.DeliveryMethod.Should().Be(SubtitleDeliveryMethod.Embed);
+            sub.DeliveryUrl.Should().BeNull();
+        }
+        finally
+        {
+            _ = prevInstance;
+        }
+    }
+
+    private sealed class StubHttpClientFactory : IHttpClientFactory
+    {
+        private readonly HttpMessageHandler _handler;
+        public StubHttpClientFactory(HttpMessageHandler handler) => _handler = handler;
+        public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false);
+    }
+
+    private sealed class StubHttpHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+        public StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(_responder(request));
+    }
+}

@@ -75,6 +75,7 @@ public class EmbyTransferController : ControllerBase
             p.SyncMode,
             EffectiveSyncMode = config.GetEffectiveSyncMode(p).ToString(),
             p.EnableLibraryFederation,
+            p.ProxyStreams,
             p.EnablePlayheadSync,
             p.EnableFavoriteSync,
             p.ApiRequestDelayMs,
@@ -165,6 +166,7 @@ public class EmbyTransferController : ControllerBase
                     ServerId = !string.IsNullOrWhiteSpace(dto.ServerId) ? dto.ServerId : (prev?.ServerId ?? string.Empty),
                     SyncMode = dto.SyncMode,
                     EnableLibraryFederation = dto.EnableLibraryFederation,
+                    ProxyStreams = dto.ProxyStreams ?? prev?.ProxyStreams ?? false,
                     EnablePlayheadSync = dto.EnablePlayheadSync,
                     EnableFavoriteSync = dto.EnableFavoriteSync,
                     ApiRequestDelayMs = dto.ApiRequestDelayMs > 0 ? dto.ApiRequestDelayMs : 50,
@@ -365,6 +367,7 @@ public class ServerProfileDto
     public string? ServerId { get; set; }
     public EmbySyncMode? SyncMode { get; set; }
     public bool EnableLibraryFederation { get; set; } = true;
+    public bool? ProxyStreams { get; set; }
     public bool EnablePlayheadSync { get; set; }
     public bool EnableFavoriteSync { get; set; }
     public int ApiRequestDelayMs { get; set; } = 50;

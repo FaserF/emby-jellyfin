@@ -77,9 +77,10 @@
                                     <div class="inputContainer"><label class="inputLabel" for="srvMaxEpisodeCount">Max Episodes / Series (0=Unlimited)</label><input is="emby-input" type="number" id="srvMaxEpisodeCount" min="0" max="10000" /></div>
                                     <div class="inputContainer"><label class="inputLabel" for="srvExcludedSeriesTitles">Excluded Series (CSV)</label><input is="emby-input" type="text" id="srvExcludedSeriesTitles" placeholder="Title A, Title B" /></div>
                                 </div>
-                                <div class="mf-grid-2 mf-mt-sm">
+                                <div class="mf-grid-3 mf-mt-sm">
                                     <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="srvEnabled" /><span>Enabled</span></label>
                                     <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="srvIncludeUnknownYear" /><span>Include Unknown Year</span></label>
+                                    <label class="emby-checkbox-label"><input type="checkbox" is="emby-checkbox" id="srvProxyStreams" /><span>Proxy Streams (hide upstream URL/key)</span></label>
                                 </div>
                                 <div class="mf-row-inline mf-mt-md">
                                     <button type="button" id="btnSaveServerProfile" class="mf-btn-sm mf-btn-success mf-btn-action">Save Server Profile</button>

@@ -68,19 +68,22 @@ public partial class EmbyPluginController
             activeToken = token;
         }
 
-        if (!proxy && !isSilo && Config.UseDirectEmbyStreamUrls)
+        var shouldProxy = proxy || isSilo || (profile?.ProxyStreams == true) || !Config.UseDirectEmbyStreamUrls;
+        if (!shouldProxy)
         {
             if (profile != null && !await client.CheckServerHealthAsync(profile, cancellationToken).ConfigureAwait(false))
             {
-                return StatusCode(StatusCodes.Status503ServiceUnavailable, $"Remote server '{profile.Name}' is currently offline or unreachable.");
+                _logger.LogWarning("Health check failed for {Server} ({ItemId}); falling back to stream proxy.", LogSanitizer.Sanitize(profile.Name), LogSanitizer.Sanitize(embyItemId));
             }
-
-            if (!IsAllowedStreamRedirectUrl(targetUrl, profile, profiles, Config.GetNormalizedEmbyServerUrl(), out var safeRedirectUri))
+            else if (!IsAllowedStreamRedirectUrl(targetUrl, profile, profiles, Config.GetNormalizedEmbyServerUrl(), out var safeRedirectUri))
             {
+                _logger.LogWarning("Disallowed redirect target for {ItemId} on {Server}.", LogSanitizer.Sanitize(embyItemId), LogSanitizer.Sanitize(profile?.Name ?? "default"));
                 return BadRequest("Disallowed remote stream redirect target.");
             }
-
-            return Redirect(safeRedirectUri.AbsoluteUri);
+            else
+            {
+                return Redirect(safeRedirectUri.AbsoluteUri);
+            }
         }
 
         try
@@ -137,6 +140,11 @@ public partial class EmbyPluginController
 
             using (resp)
             {
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("Upstream stream HTTP {StatusCode} for {ItemId} on {Server}.", (int)resp.StatusCode, LogSanitizer.Sanitize(embyItemId), LogSanitizer.Sanitize(profile?.Name ?? "default"));
+                }
+
                 Response.StatusCode = (int)resp.StatusCode;
 
                 if (resp.Content.Headers.ContentRange != null)
@@ -161,7 +169,7 @@ public partial class EmbyPluginController
                 return new EmptyResult();
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException)
         {
             if (profile != null)
             {
@@ -458,8 +466,7 @@ public partial class EmbyPluginController
 }
 
 
-public class SeerrTestRequest
-{
+public class SeerrTestRequest {
     public string? SeerrUrl { get; set; }
     public string? SeerrApiKey { get; set; }
     public string? SonarrUrl { get; set; }
@@ -468,8 +475,7 @@ public class SeerrTestRequest
     public string? RadarrApiKey { get; set; }
 }
 
-public class EmbyAuthTestRequest
-{
+public class EmbyAuthTestRequest {
     public string ServerUrl { get; set; } = string.Empty;
     public string Username { get; set; } = string.Empty;
     public string? Password { get; set; }
@@ -478,15 +484,5 @@ public class EmbyAuthTestRequest
     public string? ProfileId { get; set; }
     public RemoteServerType? ServerType { get; set; }
 }
-
-public class QuickConnectInitiateRequest
-{
-    public string ServerUrl { get; set; } = string.Empty;
-}
-
-public class QuickConnectFinishRequest
-{
-    public string ServerUrl { get; set; } = string.Empty;
-    public string Secret { get; set; } = string.Empty;
-    public string? ProfileId { get; set; }
-}
+public class QuickConnectInitiateRequest { public string ServerUrl { get; set; } = string.Empty; }
+public class QuickConnectFinishRequest { public string ServerUrl { get; set; } = string.Empty; public string Secret { get; set; } = string.Empty; public string? ProfileId { get; set; } }

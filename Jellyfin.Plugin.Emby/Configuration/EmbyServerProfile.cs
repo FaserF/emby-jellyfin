@@ -52,6 +52,7 @@ public class EmbyServerProfile
 
     public EmbySyncMode? SyncMode { get; set; }
     public bool EnableLibraryFederation { get; set; } = true;
+    public bool ProxyStreams { get; set; }
     public bool EnablePlayheadSync { get; set; }
     public bool EnableFavoriteSync { get; set; }
     public int ApiRequestDelayMs { get; set; } = 50;

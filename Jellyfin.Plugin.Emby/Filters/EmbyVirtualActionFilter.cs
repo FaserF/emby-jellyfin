@@ -4,6 +4,7 @@ using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
+using Jellyfin.Plugin.Emby.Providers;
 using Jellyfin.Plugin.Emby.Virtual;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -53,13 +54,18 @@ public sealed class EmbyVirtualActionFilter : IAsyncActionFilter
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var config = Config;
+        var path = context.HttpContext.Request.Path.Value ?? string.Empty;
+        var isPlaybackInfo = path.EndsWith("/PlaybackInfo", StringComparison.OrdinalIgnoreCase);
         if (!config.EnableVirtualMode)
         {
-            await next().ConfigureAwait(false);
+            var executed = await next().ConfigureAwait(false);
+            if (isPlaybackInfo && executed.Result is ObjectResult { Value: PlaybackInfoResponse pbResp })
+            {
+                DeduplicateEmbyMediaSources(pbResp);
+            }
             return;
         }
 
-        var path = context.HttpContext.Request.Path.Value ?? string.Empty;
         var method = context.HttpContext.Request.Method;
         var userId = context.HttpContext.User.FindFirstValue("Jellyfin-UserId");
 
@@ -158,9 +164,14 @@ public sealed class EmbyVirtualActionFilter : IAsyncActionFilter
             embySearchTask = SearchEmbyWithTimeoutAsync(searchTerm!, userId, config, context.HttpContext.RequestAborted);
         }
 
-        await next().ConfigureAwait(false);
+        var actionExecuted = await next().ConfigureAwait(false);
 
-        if (embySearchTask == null || context.Result is not ObjectResult objResult)
+        if (isPlaybackInfo && actionExecuted.Result is ObjectResult { Value: PlaybackInfoResponse virtualPbResp })
+        {
+            DeduplicateEmbyMediaSources(virtualPbResp);
+        }
+
+        if (embySearchTask == null || actionExecuted.Result is not ObjectResult objResult)
         {
             return;
         }
@@ -278,6 +289,33 @@ public sealed class EmbyVirtualActionFilter : IAsyncActionFilter
     private static bool IsYouTubeExplicitQuery(string term) =>
         term.Contains("youtube", StringComparison.OrdinalIgnoreCase) ||
         System.Text.RegularExpressions.Regex.IsMatch(term, @"\byt\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    internal static void DeduplicateEmbyMediaSources(PlaybackInfoResponse response)
+    {
+        if (response.MediaSources == null || response.MediaSources.Count < 2)
+        {
+            return;
+        }
+
+        var hasDynamicEmby = response.MediaSources.Any(s => EmbyMediaSourceProvider.IsDynamicEmbySourceId(s.Id));
+        if (!hasDynamicEmby)
+        {
+            return;
+        }
+
+        var filtered = response.MediaSources
+            .Where(s =>
+                EmbyMediaSourceProvider.IsDynamicEmbySourceId(s.Id) ||
+                !(s.Size is > 0 and <= 2048 &&
+                  !string.IsNullOrWhiteSpace(s.Path) &&
+                  s.Path.Contains("/api/embyPlugin/stream/", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        if (filtered.Count > 0 && filtered.Count < response.MediaSources.Count)
+        {
+            response.MediaSources = filtered;
+        }
+    }
 
     private static bool TryExtractGuid(ActionExecutingContext context, out Guid guid)
     {

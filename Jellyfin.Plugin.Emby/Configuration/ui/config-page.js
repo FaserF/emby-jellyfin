@@ -112,7 +112,8 @@
                 maxEpisodeCount: parseInt(getVal(pageElem, "#srvMaxEpisodeCount", "0"), 10) || 0,
                 excludedSeriesTitles: getVal(pageElem, "#srvExcludedSeriesTitles").trim(),
                 enabled: getChk(pageElem, "#srvEnabled"),
-                includeUnknownYear: getChk(pageElem, "#srvIncludeUnknownYear")
+                includeUnknownYear: getChk(pageElem, "#srvIncludeUnknownYear"),
+                proxyStreams: getChk(pageElem, "#srvProxyStreams")
             });
             var pw = getVal(pageElem, "#srvPassword");
             if (pw) updated.password = pw;

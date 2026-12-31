@@ -144,7 +144,7 @@
                 "Delay: " + (srv.apiRequestDelayMs || 0) + "ms",
                 "Libs: " + (srv.moviesLibraryName || "-") + " / " + (srv.seriesLibraryName || "-"),
                 syncText
-            ].forEach(function (txt) {
+            ].concat(srv.proxyStreams === true ? ["Proxy"] : []).forEach(function (txt) {
                 var p = document.createElement("span");
                 p.className = "mf-pill";
                 p.textContent = txt;
@@ -169,7 +169,7 @@
         var srv = idx >= 0 && ns.cachedServerProfiles[idx] ? ns.cachedServerProfiles[idx] : {
             name: "", serverUrl: "", serverType: "Auto", priority: 20, minReleaseYear: 2009, allowedAudioLanguages: "",
             apiRequestDelayMs: 350, libraryMode: "Dedicated", moviesLibraryName: "", seriesLibraryName: "",
-            username: "", apiKey: "", maxEpisodeCount: 0, excludedSeriesTitles: "", enabled: true, includeUnknownYear: true
+            username: "", apiKey: "", maxEpisodeCount: 0, excludedSeriesTitles: "", enabled: true, includeUnknownYear: true, proxyStreams: false
         };
         page.querySelector("#srvEditorTitle").textContent = idx >= 0 ? ("Edit: " + srv.name) : "Add New Server";
         setVal(page, "#srvName", srv.name || "");
@@ -190,6 +190,7 @@
         setVal(page, "#srvExcludedSeriesTitles", srv.excludedSeriesTitles || "");
         setChk(page, "#srvEnabled", srv.enabled !== false);
         setChk(page, "#srvIncludeUnknownYear", srv.includeUnknownYear !== false);
+        setChk(page, "#srvProxyStreams", srv.proxyStreams === true);
         var nameInput = page.querySelector("#srvName");
         if (nameInput && typeof nameInput.focus === "function") nameInput.focus();
     }
