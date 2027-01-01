@@ -55,7 +55,7 @@ public partial class SyncEmbyLibraryTask
                 || MediaExclusionFilter.IsExcluded(m.Name, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear ?? m.PremiereDate?.Year)
                 || MediaExclusionFilter.IsExcluded(m.OriginalTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, m.ProductionYear ?? m.PremiereDate?.Year)
                 || !m.IsPlayableRemoteItem()
-                || (profile != null && !profile.MatchesYearFilter(m.ProductionYear ?? m.PremiereDate?.Year)))
+                || (profile != null && !profile.MatchesYearFilter(m.ProductionYear ?? m.PremiereDate?.Year, m.ProviderIds != null && m.ProviderIds.TryGetValue("Tmdb", out var mtmdb) ? mtmdb : null)))
             {
                 continue;
             }

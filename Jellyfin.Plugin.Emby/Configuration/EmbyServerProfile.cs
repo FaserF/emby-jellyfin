@@ -265,6 +265,11 @@ public class EmbyServerProfile
         };
     }
 
+    /// <summary>
+    /// Gets or sets a comma-separated list of TMDB IDs that bypass <see cref="MinReleaseYear"/>.
+    /// </summary>
+    public string BypassYearFilterTmdbIds { get; set; } = string.Empty;
+
     public bool MatchesYearFilter(int? productionYear)
     {
         if (MinReleaseYear <= 0)
@@ -278,6 +283,32 @@ public class EmbyServerProfile
         }
 
         return productionYear.Value >= MinReleaseYear;
+    }
+
+    public bool MatchesYearFilter(int? productionYear, string? tmdbId)
+    {
+        if (!string.IsNullOrWhiteSpace(tmdbId) && GetBypassYearFilterTmdbIdsSet().Contains(tmdbId.Trim()))
+        {
+            return true;
+        }
+
+        return MatchesYearFilter(productionYear);
+    }
+
+    public HashSet<string> GetBypassYearFilterTmdbIdsSet()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(BypassYearFilterTmdbIds))
+        {
+            return set;
+        }
+
+        foreach (var raw in BypassYearFilterTmdbIds.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            set.Add(raw);
+        }
+
+        return set;
     }
 
     public bool MatchesSeriesYearFilter(Models.EmbyItemDto series, IEnumerable<Models.EmbyItemDto>? seriesEpisodes = null)
