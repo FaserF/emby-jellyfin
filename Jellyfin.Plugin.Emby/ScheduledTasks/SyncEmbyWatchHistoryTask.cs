@@ -79,11 +79,13 @@ public class SyncEmbyWatchHistoryTask : IScheduledTask
             return;
         }
 
-        var allLibraryItems = _libraryManager.GetItemList(new InternalItemsQuery
-        {
-            IncludeItemTypes = new[] { BaseItemKind.Episode, BaseItemKind.Movie },
-            Recursive = true
-        });
+        var allLibraryItems = Jellyfin.Plugin.Emby.Services.EmbyLibraryQueryHelper.GetItemsPaged(
+            _libraryManager,
+            new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Episode, BaseItemKind.Movie },
+                Recursive = true
+            });
         var itemIndex = new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in allLibraryItems)
         {
@@ -243,11 +245,13 @@ public class ClearEmbyIDsTask : IScheduledTask
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         progress.Report(0);
-        var items = _libraryManager.GetItemList(new InternalItemsQuery
-        {
-            IncludeItemTypes = new[] { BaseItemKind.Series, BaseItemKind.Season, BaseItemKind.Episode, BaseItemKind.Movie },
-            Recursive = true
-        });
+        var items = Jellyfin.Plugin.Emby.Services.EmbyLibraryQueryHelper.GetItemsPaged(
+            _libraryManager,
+            new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Series, BaseItemKind.Season, BaseItemKind.Episode, BaseItemKind.Movie },
+                Recursive = true
+            });
 
         var total = items.Count;
         var cleared = 0;

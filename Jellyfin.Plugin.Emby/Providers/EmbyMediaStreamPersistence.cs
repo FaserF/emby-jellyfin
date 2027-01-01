@@ -99,12 +99,14 @@ public class EmbyMediaStreamPersistence : ICustomMetadataProvider<Movie>, ICusto
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        var items = libraryManager.GetItemList(new InternalItemsQuery
-        {
-            IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode },
-            IsVirtualItem = false,
-            Recursive = true
-        });
+        var items = Jellyfin.Plugin.Emby.Services.EmbyLibraryQueryHelper.GetItemsPaged(
+            libraryManager,
+            new InternalItemsQuery
+            {
+                IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode },
+                IsVirtualItem = false,
+                Recursive = true
+            });
 
         // Bound backfill per sync run so library syncs never stall for 30+ minutes on large remote libraries
         const int maxPerRun = 60;
