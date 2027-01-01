@@ -1,6 +1,7 @@
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
+using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -14,6 +15,41 @@ namespace Jellyfin.Plugin.Emby.Providers;
 
 internal static class EmbyMetadataMapper
 {
+    internal static EmbyServerProfile? ResolveProfileForPath(
+        string? path,
+        out bool isBlocked,
+        PluginConfiguration? config = null)
+    {
+        isBlocked = false;
+        var effectiveConfig = config ?? Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var profiles = effectiveConfig.GetEffectiveServerProfiles(includeDisabled: true);
+        var normalizedPath = (path ?? string.Empty).Replace('\\', '/');
+        var hasProfileSegment = normalizedPath.Contains("/profiles/", StringComparison.OrdinalIgnoreCase);
+
+        var matched = profiles.FirstOrDefault(p =>
+            p.LibraryMode != ProfileLibraryMode.Shared &&
+            normalizedPath.Contains($"/profiles/{p.GetProfileSlug()}/", StringComparison.OrdinalIgnoreCase));
+
+        if (matched != null)
+        {
+            if (!matched.Enabled)
+            {
+                isBlocked = true;
+                return null;
+            }
+
+            return matched;
+        }
+
+        if (hasProfileSegment)
+        {
+            isBlocked = true;
+            return null;
+        }
+
+        return profiles.FirstOrDefault(p => p.Enabled) ?? profiles.FirstOrDefault();
+    }
+
     internal static void ApplyCommonMetadata<T>(EmbyItemDto item, T target, MetadataResult<T> result)
         where T : BaseItem
     {
@@ -121,9 +157,19 @@ public class EmbyMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHas
             return results;
         }
 
+        var profile = EmbyMetadataMapper.ResolveProfileForPath(searchInfo.Path, out var isBlocked);
+        if (isBlocked)
+        {
+            return results;
+        }
+
         using var client = CreateClient();
-        var (baseUrl, token, _, _) = await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
-        var item = await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
+        var (baseUrl, token, _, _) = profile != null
+            ? await client.EnsureAuthenticatedAsync(profile, null, cancellationToken).ConfigureAwait(false)
+            : await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
+        var item = profile != null
+            ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
+            : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
         if (item != null)
         {
             var r = new RemoteSearchResult
@@ -132,7 +178,7 @@ public class EmbyMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHas
                 Overview = string.IsNullOrWhiteSpace(item.Overview) ? null : item.Overview.Trim(),
                 ProductionYear = item.ProductionYear,
                 PremiereDate = item.PremiereDate,
-                ImageUrl = !string.IsNullOrWhiteSpace(baseUrl) ? client.GetPrimaryImageUrl(baseUrl, item.Id, token) : null,
+                ImageUrl = !string.IsNullOrWhiteSpace(baseUrl) ? client.GetPrimaryImageUrl(baseUrl, item.Id, token, serverType: profile?.GetEffectiveServerType()) : null,
                 SearchProviderName = Name
             };
             EmbyIdKeys.SetMovieId(r, item.Id);
@@ -161,9 +207,16 @@ public class EmbyMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHas
             return result;
         }
 
+        var profile = EmbyMetadataMapper.ResolveProfileForPath(info.Path, out var isBlocked);
+        if (isBlocked)
+        {
+            return result;
+        }
+
         using var client = CreateClient();
-        var (baseUrl, _, _, srvId) = await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
-        var item = await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
+        var item = profile != null
+            ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
+            : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
         if (item == null)
         {
             return result;
@@ -230,9 +283,16 @@ public class EmbySeriesProvider : IRemoteMetadataProvider<Series, SeriesInfo>, I
             return result;
         }
 
+        var profile = EmbyMetadataMapper.ResolveProfileForPath(info.Path, out var isBlocked);
+        if (isBlocked)
+        {
+            return result;
+        }
+
         using var client = CreateClient();
-        var (baseUrl, _, _, srvId) = await client.EnsureAuthenticatedAsync(null, cancellationToken).ConfigureAwait(false);
-        var item = await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
+        var item = profile != null
+            ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
+            : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
         if (item == null)
         {
             return result;
@@ -303,8 +363,16 @@ public class EmbyEpisodeProvider : IRemoteMetadataProvider<Episode, EpisodeInfo>
             return result;
         }
 
+        var profile = EmbyMetadataMapper.ResolveProfileForPath(info.Path, out var isBlocked);
+        if (isBlocked)
+        {
+            return result;
+        }
+
         using var client = CreateClient();
-        var item = await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
+        var item = profile != null
+            ? await client.GetItemForProfileAsync(profile, embyId, cancellationToken).ConfigureAwait(false)
+            : await client.GetItemAsync(embyId, null, cancellationToken).ConfigureAwait(false);
         if (item == null)
         {
             return result;
