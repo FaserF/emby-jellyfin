@@ -191,6 +191,7 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
             progress.Report(50);
             cancellationToken.ThrowIfCancellationRequested();
 
+            var dedupChanged = false;
             if (config.EnableSmartCrossSourceDedup)
             {
                 var swDedup = Stopwatch.StartNew();
@@ -198,7 +199,9 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
                 var localMovies = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies");
                 var localSeries = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "tvshows", "/data/tv");
                 var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
-                changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
+                var dedupTotal = dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
+                changes += dedupTotal;
+                dedupChanged = dedupTotal > 0 || dedup.RemovedEmptyDirs > 0;
                 _logger.LogInformation("SyncEmbyLibraryTask: CrossSourceDeduplicator finished in {ElapsedMs} ms.", swDedup.ElapsedMilliseconds);
             }
 
@@ -255,13 +258,31 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
                     changedRoots.Add(Path.Combine(embyRootDir, "tv"));
                 }
 
-                if (repair.RepairedNfos > 0 || repair.RemovedDuplicateStrms > 0)
+                if (repair.RepairedNfos > 0 || repair.RemovedDuplicateStrms > 0 || dedupChanged)
                 {
                     foreach (var r in allMovieRoots.Concat(allTvRoots))
                     {
                         if (Directory.Exists(r))
                         {
                             changedRoots.Add(r);
+                        }
+                    }
+                }
+
+                if (dedupChanged)
+                {
+                    var streamHubRoot = !string.IsNullOrWhiteSpace(config.StreamHubRootPath) ? config.StreamHubRootPath.Trim() : "/data/animekai";
+                    foreach (var extra in new[]
+                    {
+                        Path.Combine(streamHubRoot, "movies"),
+                        Path.Combine(streamHubRoot, "tv"),
+                        "/data/streams/dexter/movies",
+                        "/data/streams/dexter/tv"
+                    })
+                    {
+                        if (Directory.Exists(extra))
+                        {
+                            changedRoots.Add(extra);
                         }
                     }
                 }

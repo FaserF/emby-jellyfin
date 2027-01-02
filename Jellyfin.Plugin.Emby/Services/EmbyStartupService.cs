@@ -33,6 +33,7 @@ public partial class EmbyStartupService : IHostedService
     private readonly ILoggerFactory _loggerFactory;
     private readonly IDirectoryService? _directoryService;
     private readonly ITaskManager? _taskManager;
+    private readonly IUserManager? _userManager;
 
     public EmbyStartupService(
         IServerApplicationPaths appPaths,
@@ -43,7 +44,8 @@ public partial class EmbyStartupService : IHostedService
         ILogger<EmbyStartupService> logger,
         ILoggerFactory loggerFactory,
         IDirectoryService? directoryService = null,
-        ITaskManager? taskManager = null)
+        ITaskManager? taskManager = null,
+        IUserManager? userManager = null)
     {
         _appPaths = appPaths;
         _sessionManager = sessionManager;
@@ -54,6 +56,7 @@ public partial class EmbyStartupService : IHostedService
         _loggerFactory = loggerFactory;
         _directoryService = directoryService;
         _taskManager = taskManager;
+        _userManager = userManager;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -334,6 +337,17 @@ public partial class EmbyStartupService : IHostedService
                 Directory.CreateDirectory(profileTvDir);
                 AttachPathsToMainLibraries(vfs, profileMoviesDir, profileTvDir, config);
             }
+
+            var dedicatedLibNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (config.EnableMoviesFederation) dedicatedLibNames.Add(!string.IsNullOrWhiteSpace(config.TargetMoviesLibraryName) ? config.TargetMoviesLibraryName : "Filme (Emby)");
+            if (config.EnableSeriesFederation) dedicatedLibNames.Add(!string.IsNullOrWhiteSpace(config.TargetSeriesLibraryName) ? config.TargetSeriesLibraryName : "Serien (Emby)");
+            foreach (var p in config.GetEffectiveServerProfiles().Where(p => p.EnableLibraryFederation && p.LibraryMode == ProfileLibraryMode.Dedicated))
+            {
+                if (config.EnableMoviesFederation) dedicatedLibNames.Add(p.GetEffectiveMoviesLibraryName());
+                if (config.EnableSeriesFederation) dedicatedLibNames.Add(p.GetEffectiveSeriesLibraryName());
+            }
+
+            await EnsureAllUsersHaveEmbyLibraryAccessAsync(_libraryManager, _userManager, dedicatedLibNames, _logger).ConfigureAwait(false);
 
             if (config.DeployLibraryArtworkOnStartup)
             {

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Providers;
@@ -267,6 +269,69 @@ public partial class EmbyStartupService
                trimmed.Equals("Serien", StringComparison.OrdinalIgnoreCase) ||
                trimmed.Equals("Movies", StringComparison.OrdinalIgnoreCase) ||
                trimmed.Equals("TV Shows", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static async Task<int> EnsureAllUsersHaveEmbyLibraryAccessAsync(
+        ILibraryManager? libraryManager,
+        IUserManager? userManager,
+        IEnumerable<string> libraryNames,
+        ILogger? logger = null)
+    {
+        if (libraryManager == null || userManager == null)
+        {
+            return 0;
+        }
+
+        var wantedNames = new HashSet<string>(
+            libraryNames.Where(n => !string.IsNullOrWhiteSpace(n) && !IsMainSharedLibraryName(n)).Select(n => n.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        if (wantedNames.Count == 0)
+        {
+            return 0;
+        }
+
+        var embyFolderIds = libraryManager.GetVirtualFolders()
+            .Where(v => wantedNames.Contains(v.Name) && !string.IsNullOrWhiteSpace(v.ItemId))
+            .Select(v => Guid.TryParse(v.ItemId, out var g) ? g.ToString("N") : v.ItemId.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (embyFolderIds.Count == 0)
+        {
+            return 0;
+        }
+
+        var updatedUsers = 0;
+        foreach (var user in userManager.GetUsers().ToList())
+        {
+            if (user.HasPermission(PermissionKind.EnableAllFolders))
+            {
+                continue;
+            }
+
+            var current = (user.GetPreference(PreferenceKind.EnabledFolders) ?? Array.Empty<string>()).ToList();
+            var existing = new HashSet<string>(current, StringComparer.OrdinalIgnoreCase);
+            var added = 0;
+            foreach (var fid in embyFolderIds)
+            {
+                if (existing.Add(fid))
+                {
+                    current.Add(fid);
+                    added++;
+                }
+            }
+
+            if (added > 0)
+            {
+                user.SetPreference(PreferenceKind.EnabledFolders, current.ToArray());
+                await userManager.UpdateUserAsync(user).ConfigureAwait(false);
+                updatedUsers++;
+                logger?.LogInformation(
+                    "Granted user '{Username}' access to {Count} Emby federation library/libraries.",
+                    user.Username, added);
+            }
+        }
+
+        return updatedUsers;
     }
 
     private void EnsureLibraryArtwork(string mediaDir, string libName, string type)

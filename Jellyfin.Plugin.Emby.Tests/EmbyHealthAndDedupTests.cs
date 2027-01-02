@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using FluentAssertions;
+using Jellyfin.Data;
 using Jellyfin.Plugin.Emby.Common;
 using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
@@ -261,6 +262,47 @@ public sealed class EmbyHealthAndDedupTests
         {
             if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task EnsureAllUsersHaveEmbyLibraryAccessAsync_GrantsDedicatedLibrariesToRestrictedUsers()
+    {
+        var erisMoviesId = Guid.NewGuid();
+        var erisTvId = Guid.NewGuid();
+        var siloMoviesId = Guid.NewGuid();
+
+        var lm = new Moq.Mock<MediaBrowser.Controller.Library.ILibraryManager>();
+        lm.Setup(m => m.GetVirtualFolders()).Returns(new List<MediaBrowser.Model.Entities.VirtualFolderInfo>
+        {
+            new() { Name = "Filme (Eris)", ItemId = erisMoviesId.ToString("N") },
+            new() { Name = "Serien (Eris)", ItemId = erisTvId.ToString("N") },
+            new() { Name = "Filme (Silo)", ItemId = siloMoviesId.ToString("N") },
+            new() { Name = "Other", ItemId = Guid.NewGuid().ToString("N") }
+        });
+
+        var restricted = new Jellyfin.Database.Implementations.Entities.User("flo", "default", "default");
+        restricted.SetPermission(Jellyfin.Database.Implementations.Enums.PermissionKind.EnableAllFolders, false);
+        restricted.SetPreference(Jellyfin.Database.Implementations.Enums.PreferenceKind.EnabledFolders, new[] { siloMoviesId.ToString("N") });
+
+        var unrestricted = new Jellyfin.Database.Implementations.Entities.User("fabian", "default", "default");
+        unrestricted.SetPermission(Jellyfin.Database.Implementations.Enums.PermissionKind.EnableAllFolders, true);
+
+        var um = new Moq.Mock<MediaBrowser.Controller.Library.IUserManager>();
+        um.Setup(m => m.GetUsers()).Returns(new[] { restricted, unrestricted });
+
+        var updated = await Jellyfin.Plugin.Emby.Services.EmbyStartupService.EnsureAllUsersHaveEmbyLibraryAccessAsync(
+            lm.Object,
+            um.Object,
+            new[] { "Filme (Eris)", "Serien (Eris)", "Filme (Silo)" },
+            NullLogger.Instance);
+
+        updated.Should().Be(1);
+        var enabled = restricted.GetPreference(Jellyfin.Database.Implementations.Enums.PreferenceKind.EnabledFolders);
+        enabled.Should().Contain(erisMoviesId.ToString("N"));
+        enabled.Should().Contain(erisTvId.ToString("N"));
+        enabled.Should().Contain(siloMoviesId.ToString("N"));
+        um.Verify(m => m.UpdateUserAsync(restricted), Moq.Times.Once);
+        um.Verify(m => m.UpdateUserAsync(unrestricted), Moq.Times.Never);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
