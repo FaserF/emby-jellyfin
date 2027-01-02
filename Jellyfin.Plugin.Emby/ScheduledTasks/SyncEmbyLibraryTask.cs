@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Jellyfin.Plugin.Emby.Api;
 using Jellyfin.Plugin.Emby.Common;
 using FaserF.Jellyfin.Common.Concurrency;
@@ -26,6 +27,7 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
     private readonly EmbyMultiServerCoordinator? _coordinator;
     private readonly EmbyTransferService? _transferService;
     private readonly IDirectoryService? _directoryService;
+    private readonly ITaskManager? _taskManager;
 
     public SyncEmbyLibraryTask(
         IHttpClientFactory httpClientFactory,
@@ -37,7 +39,8 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
         ILoggerFactory loggerFactory,
         EmbyMultiServerCoordinator? coordinator = null,
         EmbyTransferService? transferService = null,
-        IDirectoryService? directoryService = null)
+        IDirectoryService? directoryService = null,
+        ITaskManager? taskManager = null)
     {
         _httpClientFactory = httpClientFactory;
         _libraryManager = libraryManager;
@@ -49,6 +52,7 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
         _coordinator = coordinator;
         _transferService = transferService;
         _directoryService = directoryService;
+        _taskManager = taskManager;
     }
 
     public string Name => "Sync Federated Media Libraries to Jellyfin (.strm & .nfo)";
@@ -161,6 +165,7 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
 
             var allMovieRoots = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies").ToList();
             var allTvRoots = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "tvshows", "/data/tv").ToList();
+            var profileRoots = new List<string>();
             var embyRootDir = !string.IsNullOrWhiteSpace(config.StrmLibraryPath) ? config.StrmLibraryPath.Trim() : "/data/emby";
             if (profiles.Count > 0)
             {
@@ -169,24 +174,45 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
                     var (pm, pt) = p.GetStorageDirectories(embyRootDir);
                     allMovieRoots.Add(pm);
                     allTvRoots.Add(pt);
+                    profileRoots.Add(pm);
+                    profileRoots.Add(pt);
                 }
             }
             else
             {
-                allMovieRoots.Add(Path.Combine(embyRootDir, "movies"));
-                allTvRoots.Add(Path.Combine(embyRootDir, "tv"));
+                var lm = Path.Combine(embyRootDir, "movies");
+                var lt = Path.Combine(embyRootDir, "tv");
+                allMovieRoots.Add(lm);
+                allTvRoots.Add(lt);
+                profileRoots.Add(lm);
+                profileRoots.Add(lt);
             }
+
+            progress.Report(50);
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (config.EnableSmartCrossSourceDedup)
             {
+                var swDedup = Stopwatch.StartNew();
+                _logger.LogInformation("SyncEmbyLibraryTask: starting CrossSourceDeduplicator pass...");
                 var localMovies = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "movies", "/data/movies");
                 var localSeries = LocalLibraryMatcher.GetLocalLocations(_libraryManager, "tvshows", "/data/tv");
                 var dedup = CrossSourceDeduplicator.Run(config, profiles, localMovies, localSeries, _logger);
                 changes += dedup.RemovedMovies + dedup.RemovedEpisodes + dedup.MergedEpisodes;
+                _logger.LogInformation("SyncEmbyLibraryTask: CrossSourceDeduplicator finished in {ElapsedMs} ms.", swDedup.ElapsedMilliseconds);
             }
 
+            progress.Report(65);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var swRepair = Stopwatch.StartNew();
+            _logger.LogInformation("SyncEmbyLibraryTask: starting EmbyLibraryRepairHelper pass ({TvCount} tv roots, {MovieCount} movie roots)...", allTvRoots.Count, allMovieRoots.Count);
             var repair = EmbyLibraryRepairHelper.RepairAllLibraries(allTvRoots, allMovieRoots, _logger);
             changes += repair.RepairedNfos + repair.RemovedDuplicateStrms;
+            _logger.LogInformation("SyncEmbyLibraryTask: EmbyLibraryRepairHelper finished in {ElapsedMs} ms (repaired={Repaired}, removed={Removed}).", swRepair.ElapsedMilliseconds, repair.RepairedNfos, repair.RemovedDuplicateStrms);
+
+            progress.Report(80);
+            cancellationToken.ThrowIfCancellationRequested();
 
             var streamUpdates = changes > 0
                 ? await EmbyMediaStreamPersistence.BackfillMissingStreamsAsync(
@@ -197,6 +223,8 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
                     _logger,
                     cancellationToken).ConfigureAwait(false)
                 : 0;
+
+            var swStrip = Stopwatch.StartNew();
             changes += StripExpiredArtworkFromNfos(embyRootDir, _logger);
             foreach (var extraRoot in allTvRoots.Concat(allMovieRoots).Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -205,8 +233,11 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
                     changes += StripExpiredArtworkFromNfos(extraRoot, _logger);
                 }
             }
+            _logger.LogInformation("SyncEmbyLibraryTask: StripExpiredArtworkFromNfos finished in {ElapsedMs} ms.", swStrip.ElapsedMilliseconds);
 
-            if (changes > 0 || streamUpdates > 0)
+            progress.Report(90);
+            var hasUnindexedProfileRoots = HasUnindexedLibraryFolders(_libraryManager, profileRoots);
+            if (changes > 0 || streamUpdates > 0 || hasUnindexedProfileRoots)
             {
                 var changedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (profiles.Count > 0)
@@ -235,12 +266,23 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
                     }
                 }
 
-                if (changedRoots.Count > 0)
+                if (hasUnindexedProfileRoots)
                 {
-                    await QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots, cancellationToken).ConfigureAwait(false);
+                    foreach (var r in profileRoots)
+                    {
+                        changedRoots.Add(r);
+                    }
                 }
 
-                await TriggerSeerrScanAsync(client.HttpClient, config, _logger, cancellationToken).ConfigureAwait(false);
+                if (changedRoots.Count > 0)
+                {
+                    await QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots, cancellationToken, _taskManager).ConfigureAwait(false);
+                }
+
+                if (changes > 0 || streamUpdates > 0)
+                {
+                    await TriggerSeerrScanAsync(client.HttpClient, config, _logger, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             progress.Report(100);

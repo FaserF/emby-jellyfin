@@ -9,6 +9,7 @@ using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -31,6 +32,7 @@ public partial class EmbyStartupService : IHostedService
     private readonly ILogger<EmbyStartupService> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IDirectoryService? _directoryService;
+    private readonly ITaskManager? _taskManager;
 
     public EmbyStartupService(
         IServerApplicationPaths appPaths,
@@ -40,7 +42,8 @@ public partial class EmbyStartupService : IHostedService
         IHttpClientFactory httpClientFactory,
         ILogger<EmbyStartupService> logger,
         ILoggerFactory loggerFactory,
-        IDirectoryService? directoryService = null)
+        IDirectoryService? directoryService = null,
+        ITaskManager? taskManager = null)
     {
         _appPaths = appPaths;
         _sessionManager = sessionManager;
@@ -50,6 +53,7 @@ public partial class EmbyStartupService : IHostedService
         _logger = logger;
         _loggerFactory = loggerFactory;
         _directoryService = directoryService;
+        _taskManager = taskManager;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -391,9 +395,9 @@ public partial class EmbyStartupService : IHostedService
                             changedRoots.Add(pTv);
                         }
 
-                        if (changed > 0 && changedRoots.Count > 0)
+                        if ((changed > 0 || SyncEmbyLibraryTask.HasUnindexedLibraryFolders(_libraryManager, changedRoots)) && changedRoots.Count > 0)
                         {
-                            await SyncEmbyLibraryTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()).ConfigureAwait(false);
+                            await SyncEmbyLibraryTask.QueueTargetedRefreshAsync(_libraryManager, _directoryService, _logger, changedRoots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), taskManager: _taskManager).ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)

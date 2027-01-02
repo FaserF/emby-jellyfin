@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Emby.ScheduledTasks;
@@ -181,22 +182,100 @@ public partial class SyncEmbyLibraryTask
         return false;
     }
 
+    internal static bool HasUnindexedLibraryFolders(ILibraryManager? libraryManager, IEnumerable<string> dirs)
+    {
+        if (libraryManager == null)
+        {
+            return false;
+        }
+
+        foreach (var raw in dirs)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            var dir = raw.TrimEnd('/', '\\');
+            if (!Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (!Directory.EnumerateDirectories(dir).Any())
+                {
+                    continue;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (libraryManager.FindByPath(dir, isFolder: true) == null &&
+                libraryManager.FindByPath(raw, isFolder: true) == null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static async Task QueueTargetedRefreshAsync(
         ILibraryManager? libraryManager,
         IDirectoryService? directoryService,
         ILogger logger,
         IEnumerable<string> targetPaths,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ITaskManager? taskManager = null)
     {
         if (libraryManager == null) return;
         if (libraryManager.IsScanRunning)
         {
-            logger.LogInformation("Media Federation: Library scan already running; deferring refresh to nightly full scan.");
+            logger.LogInformation("Media Federation: Library scan already running; deferring refresh to active/nightly scan.");
+            return;
+        }
+
+        var targets = targetPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        if (HasUnindexedLibraryFolders(libraryManager, targets))
+        {
+            var refreshWorker = taskManager?.ScheduledTasks.FirstOrDefault(
+                t => string.Equals(t.ScheduledTask.Key, "RefreshLibrary", StringComparison.OrdinalIgnoreCase));
+            if (refreshWorker != null && refreshWorker.State == TaskState.Idle)
+            {
+                logger.LogInformation(
+                    "Media Federation: Detected unindexed non-empty library folder(s); triggering full Jellyfin library scan (RefreshLibrary).");
+                var scanTask = taskManager!.Execute(refreshWorker, new TaskOptions());
+                _ = scanTask.ContinueWith(
+                    t => logger.LogWarning(t.Exception, "Media Federation: RefreshLibrary triggered for unindexed folders failed."),
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted,
+                    TaskScheduler.Default);
+                return;
+            }
+
+            if (refreshWorker == null)
+            {
+                logger.LogInformation(
+                    "Media Federation: Detected unindexed non-empty library folder(s); running ValidateMediaLibrary to register virtual folder children.");
+                await libraryManager.ValidateMediaLibrary(new Progress<double>(), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            logger.LogInformation("Media Federation: RefreshLibrary task is already {State}; skipping duplicate scan trigger.", refreshWorker.State);
             return;
         }
 
         using var coordinator = new DebouncedRefreshCoordinator(libraryManager, libraryMonitor: null, directoryService, logger);
-        coordinator.ReportChangedPaths(targetPaths);
+        coordinator.ReportChangedPaths(targets);
         await coordinator.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 

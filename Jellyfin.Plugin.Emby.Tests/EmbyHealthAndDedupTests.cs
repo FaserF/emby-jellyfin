@@ -237,6 +237,32 @@ public sealed class EmbyHealthAndDedupTests
         (await Jellyfin.Plugin.Emby.Providers.EmbyImageProvider.IsImageReachableAsync(fallbackClient, "https://example.invalid/range.jpg", CancellationToken.None)).Should().BeTrue();
     }
 
+    [Fact]
+    public void HasUnindexedLibraryFolders_DetectsNonEmptyDirMissingFromLibraryManager()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"emby_unindexed_{Guid.NewGuid():N}");
+        var moviesDir = Path.Combine(tmp, "movies");
+        var emptyDir = Path.Combine(tmp, "empty");
+        Directory.CreateDirectory(Path.Combine(moviesDir, "Movie (2026)"));
+        Directory.CreateDirectory(emptyDir);
+        try
+        {
+            var lm = new Moq.Mock<MediaBrowser.Controller.Library.ILibraryManager>();
+            lm.Setup(m => m.FindByPath(Moq.It.IsAny<string>(), true)).Returns((MediaBrowser.Controller.Entities.BaseItem?)null);
+
+            SyncEmbyLibraryTask.HasUnindexedLibraryFolders(lm.Object, new[] { emptyDir }).Should().BeFalse();
+            SyncEmbyLibraryTask.HasUnindexedLibraryFolders(lm.Object, new[] { moviesDir }).Should().BeTrue();
+
+            var folder = new MediaBrowser.Controller.Entities.Folder { Path = moviesDir };
+            lm.Setup(m => m.FindByPath(moviesDir, true)).Returns(folder);
+            SyncEmbyLibraryTask.HasUnindexedLibraryFolders(lm.Object, new[] { moviesDir }).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
