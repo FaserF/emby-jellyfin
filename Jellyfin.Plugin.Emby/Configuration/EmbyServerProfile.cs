@@ -325,6 +325,12 @@ public class EmbyServerProfile
             return true;
         }
 
+        var tmdbId = series.GetProviderId("Tmdb");
+        if (!string.IsNullOrWhiteSpace(tmdbId) && GetBypassYearFilterTmdbIdsSet().Contains(tmdbId.Trim()))
+        {
+            return true;
+        }
+
         var seriesYear = series.ProductionYear ?? series.PremiereDate?.Year;
         if (seriesYear is > 0 && seriesYear.Value >= MinReleaseYear)
         {

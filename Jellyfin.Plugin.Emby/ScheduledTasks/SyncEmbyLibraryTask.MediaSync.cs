@@ -388,6 +388,29 @@ public partial class SyncEmbyLibraryTask
                 continue;
             }
 
+            var epNfo = FormatEpisodeNfo(ep, repeatingEpisodePlots, baseUrl);
+            if (isMerged && LocalLibraryMatcher.TryGetExistingEpisodeStrm(seasonDir, seasonNum, epNum, ep.Id, out var existingStrmPath) && !string.IsNullOrWhiteSpace(existingStrmPath))
+            {
+                var qualityLanguageFirst = !string.Equals(config.DedupPriorityMode, "ServerPriorityFirst", StringComparison.OrdinalIgnoreCase);
+                if (!qualityLanguageFirst)
+                {
+                    continue;
+                }
+
+                var incomingScore = CrossSourceDeduplicator.ScoreNfoXml(epNfo);
+                var existingScore = CrossSourceDeduplicator.ScoreDirectoryNfo(existingStrmPath);
+                if (incomingScore <= existingScore)
+                {
+                    continue;
+                }
+
+                CrossSourceDeduplicator.DeleteStrmAndNfo(existingStrmPath, logger);
+                changes++;
+                logger.LogInformation(
+                    "Emby Federation: upgrading merged gap-fill episode S{Season:D2}E{Episode:D2} ({OldScore} -> {NewScore}) with '{EpId}'.",
+                    seasonNum, epNum, existingScore, incomingScore, ep.Id);
+            }
+
             var cleanedEpTitle = EmbyNfoFormatter.CleanEpisodeTitle(ep.Name);
             var safeEpTitle = SanitizeFileName(string.IsNullOrWhiteSpace(cleanedEpTitle) ? $"Episode {epNum}" : cleanedEpTitle);
             var epStem = Path.Combine(seasonDir, $"S{seasonNum:D2}E{epNum:D2} - {safeEpTitle} [EmbyEpisode-{ep.Id}]");
@@ -408,7 +431,7 @@ public partial class SyncEmbyLibraryTask
                 }
             }
 
-            if (WriteIfChanged($"{epStem}.nfo", FormatEpisodeNfo(ep, repeatingEpisodePlots, baseUrl), logger))
+            if (WriteIfChanged($"{epStem}.nfo", epNfo, logger))
             {
                 changes++;
             }

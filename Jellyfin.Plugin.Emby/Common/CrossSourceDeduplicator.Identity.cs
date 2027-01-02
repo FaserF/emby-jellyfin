@@ -38,50 +38,63 @@ public static partial class CrossSourceDeduplicator
             }
 
             var xml = File.ReadAllText(nfoPath);
-            var hasDe = false;
-            var hasEn = false;
-            var hasKnownLang = false;
-
-            var audioMatches = NfoAudioBlockRegex.Matches(xml);
-            if (audioMatches.Count > 0)
-            {
-                foreach (Match am in audioMatches)
-                {
-                    var lm = NfoLangTagRegex.Match(am.Groups[1].Value);
-                    if (lm.Success)
-                    {
-                        ClassifyLanguage(lm.Groups[1].Value, ref hasDe, ref hasEn, ref hasKnownLang);
-                    }
-                }
-            }
-            else
-            {
-                foreach (Match lm in NfoLangTagRegex.Matches(xml))
-                {
-                    ClassifyLanguage(lm.Groups[1].Value, ref hasDe, ref hasEn, ref hasKnownLang);
-                }
-            }
-
-            // Dual DE+EN > EN > DE > other known language (e.g. jpn) > und/empty.
-            var langScore = (hasDe && hasEn) ? 400
-                : hasEn ? 320
-                : hasDe ? 300
-                : hasKnownLang ? 100
-                : 0;
-
-            var resScore = 0;
-            var heightMatch = Regex.Match(xml, @"<height>\s*(\d+)\s*</height>", RegexOptions.IgnoreCase);
-            if (heightMatch.Success && int.TryParse(heightMatch.Groups[1].Value, out var h))
-            {
-                resScore = h >= 2100 ? 40 : h >= 1000 ? 30 : h >= 700 ? 20 : 10;
-            }
-
-            return langScore + resScore;
+            return ScoreNfoXml(xml);
         }
         catch
         {
             return 0;
         }
+    }
+
+    /// <summary>
+    /// Scores raw NFO XML content by audio language preference (Dual DE+EN > EN/DE > known non-und > und/unknown) and video resolution.
+    /// </summary>
+    public static int ScoreNfoXml(string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml))
+        {
+            return 0;
+        }
+
+        var hasDe = false;
+        var hasEn = false;
+        var hasKnownLang = false;
+
+        var audioMatches = NfoAudioBlockRegex.Matches(xml);
+        if (audioMatches.Count > 0)
+        {
+            foreach (Match am in audioMatches)
+            {
+                var lm = NfoLangTagRegex.Match(am.Groups[1].Value);
+                if (lm.Success)
+                {
+                    ClassifyLanguage(lm.Groups[1].Value, ref hasDe, ref hasEn, ref hasKnownLang);
+                }
+            }
+        }
+        else
+        {
+            foreach (Match lm in NfoLangTagRegex.Matches(xml))
+            {
+                ClassifyLanguage(lm.Groups[1].Value, ref hasDe, ref hasEn, ref hasKnownLang);
+            }
+        }
+
+        // Dual DE+EN > EN > DE > other known language (e.g. jpn) > und/empty.
+        var langScore = (hasDe && hasEn) ? 400
+            : hasEn ? 320
+            : hasDe ? 300
+            : hasKnownLang ? 100
+            : 0;
+
+        var resScore = 0;
+        var heightMatch = Regex.Match(xml, @"<height>\s*(\d+)\s*</height>", RegexOptions.IgnoreCase);
+        if (heightMatch.Success && int.TryParse(heightMatch.Groups[1].Value, out var h))
+        {
+            resScore = h >= 2100 ? 40 : h >= 1000 ? 30 : h >= 700 ? 20 : 10;
+        }
+
+        return langScore + resScore;
     }
 
     private static void ClassifyLanguage(string rawLang, ref bool hasDe, ref bool hasEn, ref bool hasKnownLang)
@@ -298,7 +311,7 @@ public static partial class CrossSourceDeduplicator
         return keys.ToList();
     }
 
-    private static void DeleteStrmAndNfo(string strmPath, ILogger? logger)
+    internal static void DeleteStrmAndNfo(string strmPath, ILogger? logger)
     {
         try
         {

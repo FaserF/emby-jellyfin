@@ -312,6 +312,65 @@ public class EmbyExclusionHardeningTests
         profile.MatchesSeriesYearFilter(s2003, null).Should().BeTrue();
     }
 
+    [Fact]
+    public void PruneLocalDirectories_HonorsBypassYearFilterTmdbIds_ForMoviesAndSeries()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"emby-bypass-{Guid.NewGuid():N}");
+        var moviesDir = Path.Combine(tempRoot, "movies");
+        var tvDir = Path.Combine(tempRoot, "tv");
+        Directory.CreateDirectory(moviesDir);
+        Directory.CreateDirectory(tvDir);
+
+        try
+        {
+            var bypassedMovie = Path.Combine(moviesDir, "Harry Potter und der Stein der Weisen (2001) [tmdbid-671] [EmbyMovie-1]");
+            Directory.CreateDirectory(bypassedMovie);
+            File.WriteAllText(Path.Combine(bypassedMovie, "movie.nfo"), "<movie><title>Harry Potter 1</title><year>2001</year><tmdbid>671</tmdbid></movie>", new UTF8Encoding(false));
+
+            var oldMovie = Path.Combine(moviesDir, "Random Old Film (1999) [tmdbid-999] [EmbyMovie-2]");
+            Directory.CreateDirectory(oldMovie);
+            File.WriteAllText(Path.Combine(oldMovie, "movie.nfo"), "<movie><title>Random Old Film</title><year>1999</year><tmdbid>999</tmdbid></movie>", new UTF8Encoding(false));
+
+            var bypassedSeries = Path.Combine(tvDir, "Classic Mini (1998) [EmbySeries-3]");
+            Directory.CreateDirectory(bypassedSeries);
+            File.WriteAllText(Path.Combine(bypassedSeries, "tvshow.nfo"), "<tvshow><title>Classic Mini</title><year>1998</year><uniqueid type=\"tmdb\">4242</uniqueid></tvshow>", new UTF8Encoding(false));
+
+            var oldSeries = Path.Combine(tvDir, "Old Show (1996) [tvdbid-76876] [EmbySeries-4]");
+            Directory.CreateDirectory(oldSeries);
+            File.WriteAllText(Path.Combine(oldSeries, "tvshow.nfo"), "<tvshow><title>Old Show</title><year>1996</year></tvshow>", new UTF8Encoding(false));
+
+            var profile = new EmbyServerProfile
+            {
+                Name = "Primary Emby",
+                MinReleaseYear = 2002,
+                BypassYearFilterTmdbIds = "671, 4242"
+            };
+
+            var dto = new EmbyItemDto
+            {
+                Id = "3",
+                Name = "Classic Mini",
+                ProductionYear = 1998,
+                ProviderIds = new Dictionary<string, string> { { "Tmdb", "4242" } }
+            };
+            profile.MatchesSeriesYearFilter(dto, null).Should().BeTrue();
+
+            var removed = EmbyLocalExclusionPruner.PruneLocalDirectories(moviesDir, tvDir, new PluginConfiguration(), profile);
+            removed.Should().Be(2);
+            Directory.Exists(bypassedMovie).Should().BeTrue();
+            Directory.Exists(bypassedSeries).Should().BeTrue();
+            Directory.Exists(oldMovie).Should().BeFalse();
+            Directory.Exists(oldSeries).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
     private sealed class OfflineStubHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

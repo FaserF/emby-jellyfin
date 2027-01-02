@@ -117,6 +117,51 @@ public static partial class LocalLibraryMatcher
         return false;
     }
 
+    public static bool TryGetExistingEpisodeStrm(
+        string seasonDir,
+        int seasonNum,
+        int epNum,
+        string currentEpisodeId,
+        out string? existingStrmPath)
+    {
+        existingStrmPath = null;
+        if (!Directory.Exists(seasonDir))
+        {
+            return false;
+        }
+
+        var selfTag = $"[EmbyEpisode-{currentEpisodeId}]";
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(seasonDir, "*.strm", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileName(file);
+                if (string.Equals(name, "trailer.strm", StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrWhiteSpace(currentEpisodeId) && name.Contains(selfTag, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                var m = SeasonEpRegex.Match(name);
+                if (m.Success &&
+                    int.TryParse(m.Groups["season"].Value, out var s) &&
+                    int.TryParse(m.Groups["episode"].Value, out var e) &&
+                    s == seasonNum &&
+                    e == epNum)
+                {
+                    existingStrmPath = file;
+                    return true;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
     public static string NormalizeTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title))

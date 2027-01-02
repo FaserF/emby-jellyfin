@@ -19,7 +19,7 @@ public static class EmbyLocalExclusionPruner
     private static readonly Regex NfoYearRx = new(@"<year>\s*(\d{4})\s*</year>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoTitleRx = new(@"<title>\s*([^<]+?)\s*</title>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoOriginalTitleRx = new(@"<originaltitle>\s*([^<]+?)\s*</originaltitle>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex NfoTmdbIdRx = new(@"<tmdbid>\s*(\d+)\s*</tmdbid>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoTmdbIdRx = new(@"<(?:tmdbid|uniqueid[^>]+type=""tmdb""[^>]*)>\s*(\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoImdbIdRx = new(@"<imdbid>\s*(tt\d+)\s*</imdbid>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoTvdbIdRx = new(@"<tvdbid>\s*(\d+)\s*</tvdbid>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -47,7 +47,7 @@ public static class EmbyLocalExclusionPruner
                     || (!string.IsNullOrWhiteSpace(meta.NfoTitle) && MediaExclusionFilter.IsExcluded(meta.NfoTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, meta.Year))
                     || (!string.IsNullOrWhiteSpace(meta.NfoOriginalTitle) && MediaExclusionFilter.IsExcluded(meta.NfoOriginalTitle, config.ExcludedMovieTitles, config.ExcludeMakingOfAndBts, meta.Year));
 
-                var belowMinYear = profile is { MinReleaseYear: > 0 } && !profile.MatchesYearFilter(meta.Year);
+                var belowMinYear = profile is { MinReleaseYear: > 0 } && !profile.MatchesYearFilter(meta.Year, meta.TmdbId);
 
                 if (excluded || belowMinYear)
                 {
@@ -98,7 +98,7 @@ public static class EmbyLocalExclusionPruner
                     continue;
                 }
 
-                if (profile is { MinReleaseYear: > 0 } && !meta.IsOngoing && !profile.MatchesYearFilter(meta.Year))
+                if (profile is { MinReleaseYear: > 0 } && !meta.IsOngoing && !profile.MatchesYearFilter(meta.Year, meta.TmdbId))
                 {
                     if (TryDeleteDirectory(dir, logger))
                     {

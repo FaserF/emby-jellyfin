@@ -107,4 +107,32 @@ public class LocalLibraryMatcherTests
         match.Should().NotBeNull();
         match!.Path.Should().Be("/data/movies/Inception (2010)");
     }
+
+    [Fact]
+    public void TryGetExistingEpisodeStrm_DetectsOtherProfileAndIgnoresSelf()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"emby-gapfill-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var primary = Path.Combine(tempDir, "S06E02 - Nolans Hochzeit [EmbyEpisode-3439643].strm");
+            File.WriteAllText(primary, "https://example.invalid/stream");
+
+            LocalLibraryMatcher.TryGetExistingEpisodeStrm(tempDir, 6, 2, "3439643", out var selfMatch).Should().BeFalse();
+            selfMatch.Should().BeNull();
+
+            LocalLibraryMatcher.TryGetExistingEpisodeStrm(tempDir, 6, 2, "episode-tvdb-350665-6-2", out var otherMatch).Should().BeTrue();
+            otherMatch.Should().Be(primary);
+
+            LocalLibraryMatcher.TryGetExistingEpisodeStrm(tempDir, 6, 3, "episode-tvdb-350665-6-3", out var missingMatch).Should().BeFalse();
+            missingMatch.Should().BeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }
