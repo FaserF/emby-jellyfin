@@ -61,19 +61,31 @@ public sealed class EmbyMultiServerCoordinator
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(serverId))
-        {
-            var byServer = profiles.FirstOrDefault(p => string.Equals(p.ServerId, serverId, StringComparison.OrdinalIgnoreCase));
-            if (byServer != null)
-            {
-                return byServer;
-            }
-        }
-
         var byShortcut = MatchProfileByShortcutUrl(profiles, shortcutPath);
         if (byShortcut != null)
         {
             return byShortcut;
+        }
+
+        if (!string.IsNullOrWhiteSpace(serverId))
+        {
+            var serverMatches = profiles
+                .Where(p => string.Equals(p.ServerId, serverId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (serverMatches.Count == 1)
+            {
+                return serverMatches[0];
+            }
+
+            if (serverMatches.Count > 1)
+            {
+                _logger.LogWarning(
+                    "Ambiguous ServerId '{ServerId}' matches {Count} profiles ({Names}); skipping ServerId fallback to avoid cross-routing.",
+                    serverId,
+                    serverMatches.Count,
+                    string.Join(", ", serverMatches.Select(p => p.Id)));
+                return null;
+            }
         }
 
         // Never cross-route an unmatched /profiles/<slug>/ item to an unrelated server.

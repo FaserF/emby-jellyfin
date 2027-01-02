@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using Jellyfin.Plugin.Emby.Configuration;
 using Jellyfin.Plugin.Emby.Models;
 
 namespace Jellyfin.Plugin.Emby.Common;
@@ -172,7 +173,7 @@ public static partial class EmbyNfoFormatter
         return string.IsNullOrWhiteSpace(cleaned) || GenericEpisodeTitleRegex.IsMatch(cleaned);
     }
 
-    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null)
+    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null, RemoteServerType serverType = RemoteServerType.Auto)
     {
         var sb = new StringBuilder();
         var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
@@ -188,7 +189,9 @@ public static partial class EmbyNfoFormatter
         }
 
         var effSrv = !string.IsNullOrWhiteSpace(item.ServerId) ? item.ServerId : serverId;
-        var webLink = $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={Uri.EscapeDataString(item.Id)}&serverId={Uri.EscapeDataString(effSrv)}";
+        var webLink = serverType == RemoteServerType.Auto
+            ? $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={Uri.EscapeDataString(item.Id)}&serverId={Uri.EscapeDataString(effSrv)}"
+            : new EmbyServerProfile { ServerType = serverType, ServerId = effSrv, ServerUrl = baseUrl }.GetWebItemUrl(item.Id, effSrv, baseUrl);
 
         if (hasOverview)
         {
@@ -273,7 +276,7 @@ public static partial class EmbyNfoFormatter
         return false;
     }
 
-    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null)
+    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null, RemoteServerType serverType = RemoteServerType.Auto)
     {
         var sb = new StringBuilder();
         var cleanTitle = CleanTitle(item.Name, item.ProductionYear);
@@ -289,7 +292,9 @@ public static partial class EmbyNfoFormatter
         }
 
         var effSrv = !string.IsNullOrWhiteSpace(item.ServerId) ? item.ServerId : serverId;
-        var webLink = $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={Uri.EscapeDataString(item.Id)}&serverId={Uri.EscapeDataString(effSrv)}";
+        var webLink = serverType == RemoteServerType.Auto
+            ? $"{baseUrl.TrimEnd('/')}/web/index.html#!/item?id={Uri.EscapeDataString(item.Id)}&serverId={Uri.EscapeDataString(effSrv)}"
+            : new EmbyServerProfile { ServerType = serverType, ServerId = effSrv, ServerUrl = baseUrl }.GetWebItemUrl(item.Id, effSrv, baseUrl);
 
         if (hasOverview)
         {

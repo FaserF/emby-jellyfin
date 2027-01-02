@@ -311,12 +311,99 @@ public static partial class CrossSourceDeduplicator
         }
     }
 
+    private static bool IsStreamHubPath(string path, string streamHubRoot)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var normPath = path.Replace('\\', '/').TrimEnd('/');
+        if (normPath.Contains("/streams/dexter", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(streamHubRoot))
+        {
+            return false;
+        }
+
+        var normHub = streamHubRoot.Replace('\\', '/').TrimEnd('/');
+        return normPath.StartsWith(normHub, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsTrailerStrm(string filePath)
+    {
+        var name = Path.GetFileName(filePath);
+        return name.Equals("trailer.strm", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith("-trailer.strm", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(".trailer.strm", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith(" trailer.strm", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryUpgradeDuplicateEpisode(
+        Dictionary<(int Season, int Episode), List<string>> masterEpisodeMap,
+        (int Season, int Episode) epKey,
+        List<string> loserStrmFiles,
+        bool canReplaceMaster,
+        bool qualityLanguageFirst,
+        ILogger? logger)
+    {
+        if (!canReplaceMaster || !qualityLanguageFirst || !masterEpisodeMap.TryGetValue(epKey, out var masterFiles))
+        {
+            return false;
+        }
+
+        if (masterFiles.Any(f => VideoExtensions.Contains(Path.GetExtension(f))))
+        {
+            return false;
+        }
+
+        var masterStrm = masterFiles.FirstOrDefault(f => string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase));
+        var bestLoser = loserStrmFiles
+            .OrderByDescending(ScoreDirectoryNfo)
+            .FirstOrDefault();
+        if (masterStrm == null || bestLoser == null)
+        {
+            return false;
+        }
+
+        var masterScore = ScoreDirectoryNfo(masterStrm);
+        var loserScore = ScoreDirectoryNfo(bestLoser);
+        if (loserScore <= masterScore)
+        {
+            return false;
+        }
+
+        try
+        {
+            File.Move(bestLoser, masterStrm, overwrite: true);
+            var srcNfo = Path.ChangeExtension(bestLoser, ".nfo");
+            var destNfo = Path.ChangeExtension(masterStrm, ".nfo");
+            if (File.Exists(srcNfo))
+            {
+                File.Move(srcNfo, destNfo, overwrite: true);
+            }
+
+            logger?.LogInformation(
+                "Dedup: upgraded episode S{Season:D2}E{Episode:D2} at '{Dest}' (score {OldScore} -> {NewScore})",
+                epKey.Season, epKey.Episode, masterStrm, masterScore, loserScore);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogDebug(ex, "Could not upgrade episode {Dest} from {Src}", masterStrm, bestLoser);
+            return false;
+        }
+    }
+
     private static bool DeleteIfEmptySeriesDir(string seriesDir)
     {
         if (!Directory.Exists(seriesDir)) return false;
         var hasMedia = Directory.EnumerateFiles(seriesDir, "*.*", SearchOption.AllDirectories)
             .Any(f => (string.Equals(Path.GetExtension(f), ".strm", StringComparison.OrdinalIgnoreCase) &&
-                       !string.Equals(Path.GetFileName(f), "trailer.strm", StringComparison.OrdinalIgnoreCase)) ||
+                       !IsTrailerStrm(f)) ||
                       VideoExtensions.Contains(Path.GetExtension(f)));
         if (hasMedia) return false;
 

@@ -323,4 +323,57 @@ internal sealed partial class SiloApiAdapter
         return JsonSerializer.Deserialize<SiloEpisodesResponseDto>(json, _jsonOpts)?.Items ?? new List<SiloEpisodeDto>();
     }
 
+    private async Task EnrichMovieStreamsAsync(
+        string baseUrl,
+        string token,
+        string? siloProfileId,
+        List<EmbyItemDto> items,
+        CancellationToken cancellationToken)
+    {
+        var movies = items
+            .Where(i => string.Equals(i.Type, "Movie", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(i.Id) &&
+                        (i.MediaSources == null || i.MediaSources.Count == 0))
+            .ToList();
+        if (movies.Count == 0)
+        {
+            return;
+        }
+
+        using var gate = new SemaphoreSlim(8, 8);
+        var tasks = movies.Select(async movie =>
+        {
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/watch/{Uri.EscapeDataString(movie.Id)}");
+                PrepareHeaders(req, token, siloProfileId);
+                using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return;
+                }
+
+                var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var watch = JsonSerializer.Deserialize<SiloWatchResponseDto>(json, _jsonOpts);
+                if (watch?.Versions != null && watch.Versions.Count > 0)
+                {
+                    movie.MediaSources = watch.Versions
+                        .Select(v => MapVersionToMediaSource(v, movie.Name))
+                        .ToList();
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Silo movie stream enrich failed for {Id}", movie.Id);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
 }

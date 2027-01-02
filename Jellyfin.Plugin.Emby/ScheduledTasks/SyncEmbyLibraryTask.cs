@@ -313,7 +313,11 @@ public partial class SyncEmbyLibraryTask : IScheduledTask
         Directory.CreateDirectory(moviesDir);
         Directory.CreateDirectory(tvDir);
         var remoteBadge = profile?.GetEffectiveBadgeName();
-        var shouldCrossProfileDedupe = seenExternalIds != null && (config.EnableSmartCrossSourceDedup || profile == null || profile.LibraryMode == ProfileLibraryMode.Shared);
+        var isQualityFirstDedicated = config.EnableSmartCrossSourceDedup
+            && profile != null
+            && profile.LibraryMode == ProfileLibraryMode.Dedicated
+            && !string.Equals(config.DedupPriorityMode, "ServerPriorityFirst", StringComparison.OrdinalIgnoreCase);
+        var shouldCrossProfileDedupe = !isQualityFirstDedicated && seenExternalIds != null && (config.EnableSmartCrossSourceDedup || profile == null || profile.LibraryMode == ProfileLibraryMode.Shared);
 
         var ignored = LoadIgnoredIdentifiers(rootDir, config);
         var changes = 0;

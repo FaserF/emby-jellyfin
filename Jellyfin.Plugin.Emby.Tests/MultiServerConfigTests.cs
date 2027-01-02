@@ -105,4 +105,97 @@ public class MultiServerConfigTests
         coordinator.ResolveProfileForItem("/data/emby/tv/SharedShow/Season 01/S01E01.strm")?.Id
             .Should().Be("primary-emby");
     }
+
+    [Fact]
+    public void ResolveProfileForItem_ShouldGuardSharedSiloServerIdCollisions()
+    {
+        const string sharedServerId = "b2d9e6c9-1237-5add-a687-5dae547ece33";
+        var config = new PluginConfiguration
+        {
+            ServerProfiles = new List<EmbyServerProfile>
+            {
+                new() { Id = "eris", Name = "Eris", Priority = 20, ServerType = RemoteServerType.Silo, LibraryMode = ProfileLibraryMode.Dedicated, ServerUrl = "https://eris.example.org", ServerId = sharedServerId, Enabled = true },
+                new() { Id = "silo-saiflix", Name = "Silo", Priority = 30, ServerType = RemoteServerType.Silo, LibraryMode = ProfileLibraryMode.Dedicated, ServerUrl = "https://silo.example.icu", ServerId = sharedServerId, Enabled = true }
+            }
+        };
+
+        var factory = new Moq.Mock<IHttpClientFactory>();
+        var coordinator = new EmbyMultiServerCoordinator(
+            factory.Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<EmbyMultiServerCoordinator>.Instance,
+            () => config);
+
+        // Without path/shortcut hint, ambiguous ServerId must return null (no cross-routing).
+        coordinator.ResolveProfileForItem(null, serverId: sharedServerId).Should().BeNull();
+        // Path slug and ?profileId= shortcut disambiguate cleanly.
+        coordinator.ResolveProfileForItem("/data/emby/profiles/eris/movies/Test/Test.strm", serverId: sharedServerId)?.Id.Should().Be("eris");
+        coordinator.ResolveProfileForItem(null, serverId: sharedServerId, shortcutPath: "https://stream.example.com/api/embyPlugin/stream/movie-tmdb-1/stream.mkv?profileId=silo-saiflix")?.Id.Should().Be("silo-saiflix");
+        coordinator.ResolveProfileForItem(null, serverId: sharedServerId, shortcutPath: "https://eris.example.org/api/v2/watch/movie-tmdb-1")?.Id.Should().Be("eris");
+    }
+
+    [Fact]
+    public void EmbyNfoFormatter_ShouldEmitSiloWebUrlsWhenServerTypeIsSilo()
+    {
+        var movie = new EmbyItemDto { Id = "movie-tmdb-1003596", Name = "Avengers: Doomsday", ProductionYear = 2026 };
+        var siloMovieNfo = Common.EmbyNfoFormatter.FormatMovieNfo(movie, "https://eris.example.org", "srv-1", "Eris", serverType: RemoteServerType.Silo);
+        siloMovieNfo.Should().Contain("<website>https://eris.example.org/item/movie-tmdb-1003596</website>");
+        siloMovieNfo.Should().NotContain("/web/index.html#!/item");
+
+        var embyMovieNfo = Common.EmbyNfoFormatter.FormatMovieNfo(movie, "https://emby.example.org", "srv-2", "Emby");
+        embyMovieNfo.Should().Contain("<website>https://emby.example.org/web/index.html#!/item?id=movie-tmdb-1003596&amp;serverId=srv-2</website>");
+
+        var series = new EmbyItemDto { Id = "series-tvdb-433637", Name = "Harry Potter", ProductionYear = 2026 };
+        var siloSeriesNfo = Common.EmbyNfoFormatter.FormatSeriesNfo(series, "https://eris.example.org", "srv-1", "Eris", serverType: RemoteServerType.Silo);
+        siloSeriesNfo.Should().Contain("<website>https://eris.example.org/item/series-tvdb-433637</website>");
+    }
+
+    [Fact]
+    public void CrossSourceDeduplicator_ShouldIgnoreTrailersAndUpgradeLowerQualityStrmEpisodes()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "emby-dedup-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var localMovies = Path.Combine(tmp, "local", "movies");
+            var localTv = Path.Combine(tmp, "local", "tv");
+            var erisMovies = Path.Combine(tmp, "emby", "profiles", "eris", "movies");
+            var erisTv = Path.Combine(tmp, "emby", "profiles", "eris", "tv");
+            Directory.CreateDirectory(Path.Combine(localMovies, "Avengers - Doomsday (2026)"));
+            File.WriteAllText(Path.Combine(localMovies, "Avengers - Doomsday (2026)", "Avengers Doomsday (2026)-trailer.strm"), "https://yt/trailer");
+
+            var erisMovieDir = Path.Combine(erisMovies, "Avengers Doomsday (2026) [tmdbid-1003596] [EmbyMovie-movie-tmdb-1003596]");
+            Directory.CreateDirectory(erisMovieDir);
+            File.WriteAllText(Path.Combine(erisMovieDir, "movie.strm"), "https://eris/stream.mkv?profileId=eris");
+            File.WriteAllText(Path.Combine(erisMovieDir, "movie.nfo"), "<movie><title>Avengers: Doomsday</title><tmdbid>1003596</tmdbid><fileinfo><streamdetails><video><height>2160</height></video><audio><language>en</language></audio></streamdetails></fileinfo></movie>");
+
+            // Local TV has only S01E03.strm (low/unknown quality) for Harry Potter
+            var localHpS1 = Path.Combine(localTv, "Harry Potter (2026)", "Season 01");
+            Directory.CreateDirectory(localHpS1);
+            File.WriteAllText(Path.Combine(localHpS1, "Harry Potter - S01E03.strm"), "https://dexter/e3");
+            File.WriteAllText(Path.Combine(localHpS1, "Harry Potter - S01E03.nfo"), "<episodedetails><title>E3</title></episodedetails>");
+
+            // Eris has S01E01 (2160p) + S01E02 (2160p) + higher-quality S01E03 (2160p EN)
+            var erisHpS1 = Path.Combine(erisTv, "Harry Potter (2026) [tvdbid-433637]", "Season 01");
+            Directory.CreateDirectory(erisHpS1);
+            File.WriteAllText(Path.Combine(erisHpS1, "Harry Potter - S01E01.strm"), "https://eris/e1");
+            File.WriteAllText(Path.Combine(erisHpS1, "Harry Potter - S01E01.nfo"), "<episodedetails><fileinfo><streamdetails><video><height>2160</height></video><audio><language>en</language></audio></streamdetails></fileinfo></episodedetails>");
+            File.WriteAllText(Path.Combine(erisHpS1, "Harry Potter - S01E03.strm"), "https://eris/e3-4k");
+            File.WriteAllText(Path.Combine(erisHpS1, "Harry Potter - S01E03.nfo"), "<episodedetails><fileinfo><streamdetails><video><height>2160</height></video><audio><language>en</language></audio></streamdetails></fileinfo></episodedetails>");
+
+            var cfg = new PluginConfiguration { StrmLibraryPath = Path.Combine(tmp, "emby"), StreamHubRootPath = Path.Combine(tmp, "hub"), DedupPriorityMode = "QualityLanguageFirst" };
+            var profiles = new List<EmbyServerProfile> { new() { Id = "eris", Name = "Eris", Priority = 20, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true } };
+            var summary = Common.CrossSourceDeduplicator.Run(cfg, profiles, new[] { localMovies }, new[] { localTv });
+
+            // Trailer-only local Doomsday must NOT delete Eris's real 2160p movie.
+            Directory.Exists(erisMovieDir).Should().BeTrue();
+            summary.RemovedMovies.Should().Be(0);
+            // Harry Potter S01E01 must be gap-filled AND S01E03 upgraded to Eris 2160p.
+            File.Exists(Path.Combine(localHpS1, "Harry Potter - S01E01.strm")).Should().BeTrue();
+            File.ReadAllText(Path.Combine(localHpS1, "Harry Potter - S01E03.strm")).Should().Be("https://eris/e3-4k");
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
 }

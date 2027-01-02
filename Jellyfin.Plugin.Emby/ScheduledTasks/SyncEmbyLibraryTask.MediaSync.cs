@@ -106,7 +106,7 @@ public partial class SyncEmbyLibraryTask
                 }
             }
 
-            var movieNfoContent = FormatMovieNfo(m, baseUrl, serverId, remoteBadge, repeatingMoviePlots);
+            var movieNfoContent = FormatMovieNfo(m, baseUrl, serverId, remoteBadge, repeatingMoviePlots, profile?.GetEffectiveServerType() ?? RemoteServerType.Auto);
             if (WriteIfChanged(Path.Combine(embyMovieDir, $"{folderName}.nfo"), movieNfoContent, logger))
             {
                 changes++;
@@ -286,7 +286,7 @@ public partial class SyncEmbyLibraryTask
                 }
 
                 var localNfo = Path.Combine(sDir, "tvshow.nfo");
-                if (!File.Exists(localNfo) && WriteIfChanged(localNfo, FormatSeriesNfo(s, baseUrl, serverId, remoteBadge), logger))
+                if (!File.Exists(localNfo) && WriteIfChanged(localNfo, FormatSeriesNfo(s, baseUrl, serverId, remoteBadge, profile?.GetEffectiveServerType() ?? RemoteServerType.Auto), logger))
                 {
                     changes++;
                 }
@@ -298,7 +298,7 @@ public partial class SyncEmbyLibraryTask
                 var sDir = Path.Combine(tvDir, folderName);
                 seriesMap[s.Id] = (sDir, false, new HashSet<(int, int)>());
 
-                if (WriteIfChanged(Path.Combine(sDir, "tvshow.nfo"), FormatSeriesNfo(s, baseUrl, serverId, remoteBadge), logger))
+                if (WriteIfChanged(Path.Combine(sDir, "tvshow.nfo"), FormatSeriesNfo(s, baseUrl, serverId, remoteBadge, profile?.GetEffectiveServerType() ?? RemoteServerType.Auto), logger))
                 {
                     changes++;
                 }

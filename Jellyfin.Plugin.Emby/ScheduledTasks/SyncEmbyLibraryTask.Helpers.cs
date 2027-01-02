@@ -100,11 +100,11 @@ public partial class SyncEmbyLibraryTask
         return removed;
     }
 
-    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null) =>
-        EmbyNfoFormatter.FormatMovieNfo(item, baseUrl, serverId, remoteBadgeName, repeatingBoilerplates);
+    public static string FormatMovieNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, IReadOnlySet<string>? repeatingBoilerplates = null, RemoteServerType serverType = RemoteServerType.Auto) =>
+        EmbyNfoFormatter.FormatMovieNfo(item, baseUrl, serverId, remoteBadgeName, repeatingBoilerplates, serverType);
 
-    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null) =>
-        EmbyNfoFormatter.FormatSeriesNfo(item, baseUrl, serverId, remoteBadgeName);
+    public static string FormatSeriesNfo(EmbyItemDto item, string baseUrl, string serverId, string? remoteBadgeName = null, RemoteServerType serverType = RemoteServerType.Auto) =>
+        EmbyNfoFormatter.FormatSeriesNfo(item, baseUrl, serverId, remoteBadgeName, serverType: serverType);
 
     public static string FormatEpisodeNfo(EmbyItemDto item, IReadOnlySet<string>? repeatingBoilerplates = null, string? baseUrl = null) =>
         EmbyNfoFormatter.FormatEpisodeNfo(item, repeatingBoilerplates, baseUrl);

@@ -113,22 +113,67 @@ internal sealed partial class SiloApiAdapter
 
         if (src.Files != null && src.Files.Count > 0)
         {
-            dto.MediaSources = src.Files.Select(f => new EmbyMediaSourceDto
+            dto.MediaSources = src.Files.Select(f =>
             {
-                Id = f.FileId,
-                Name = string.IsNullOrWhiteSpace(f.Resolution) ? f.Container : $"{f.Resolution} {f.CodecVideo}".Trim(),
-                Container = f.Container ?? "mkv",
-                Size = f.FileSize
+                var height = ParseResolutionHeight(f.Resolution);
+                var streams = new List<EmbyMediaStreamDto>();
+                if (height.HasValue || !string.IsNullOrWhiteSpace(f.CodecVideo))
+                {
+                    streams.Add(new EmbyMediaStreamDto
+                    {
+                        Type = "Video",
+                        Codec = f.CodecVideo,
+                        Height = height,
+                        Width = height switch
+                        {
+                            2160 => 3840,
+                            1440 => 2560,
+                            1080 => 1920,
+                            720 => 1280,
+                            480 => 854,
+                            _ => null
+                        }
+                    });
+                }
+
+                return new EmbyMediaSourceDto
+                {
+                    Id = f.FileId,
+                    Name = string.IsNullOrWhiteSpace(f.Resolution) ? f.Container : $"{f.Resolution} {f.CodecVideo}".Trim(),
+                    Container = f.Container ?? "mkv",
+                    Size = f.FileSize,
+                    MediaStreams = streams
+                };
             }).ToList();
         }
 
         return dto;
     }
 
+    internal static int? ParseResolutionHeight(string? resolution)
+    {
+        if (string.IsNullOrWhiteSpace(resolution))
+        {
+            return null;
+        }
+
+        var r = resolution.Trim().ToLowerInvariant();
+        if (r.Contains("2160", StringComparison.Ordinal) || r.Contains("4k", StringComparison.Ordinal) || r.Contains("uhd", StringComparison.Ordinal))
+        {
+            return 2160;
+        }
+
+        if (r.Contains("1440", StringComparison.Ordinal)) return 1440;
+        if (r.Contains("1080", StringComparison.Ordinal)) return 1080;
+        if (r.Contains("720", StringComparison.Ordinal)) return 720;
+        if (r.Contains("480", StringComparison.Ordinal)) return 480;
+        return null;
+    }
+
     private static EmbyMediaSourceDto MapVersionToMediaSource(SiloVersionDto v, string title)
     {
         var streams = new List<EmbyMediaStreamDto>();
-        if (v.VideoTracks != null)
+        if (v.VideoTracks != null && v.VideoTracks.Count > 0)
         {
             foreach (var vt in v.VideoTracks)
             {
@@ -144,6 +189,26 @@ internal sealed partial class SiloApiAdapter
                     VideoRange = vt.Hdr || v.Hdr ? "HDR" : "SDR"
                 });
             }
+        }
+        else if (ParseResolutionHeight(v.Resolution) is { } fallbackHeight)
+        {
+            streams.Add(new EmbyMediaStreamDto
+            {
+                Type = "Video",
+                Index = 0,
+                Codec = v.CodecVideo,
+                Height = fallbackHeight,
+                Width = fallbackHeight switch
+                {
+                    2160 => 3840,
+                    1440 => 2560,
+                    1080 => 1920,
+                    720 => 1280,
+                    480 => 854,
+                    _ => null
+                },
+                VideoRange = v.Hdr ? "HDR" : "SDR"
+            });
         }
 
         if (v.AudioTracks != null)

@@ -112,28 +112,6 @@ public static partial class CrossSourceDeduplicator
         return tiers.OrderBy(t => t.Priority).ToList();
     }
 
-    private static bool IsStreamHubPath(string path, string streamHubRoot)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return false;
-        }
-
-        var normPath = path.Replace('\\', '/').TrimEnd('/');
-        if (normPath.Contains("/streams/dexter", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (string.IsNullOrWhiteSpace(streamHubRoot))
-        {
-            return false;
-        }
-
-        var normHub = streamHubRoot.Replace('\\', '/').TrimEnd('/');
-        return normPath.StartsWith(normHub, StringComparison.OrdinalIgnoreCase);
-    }
-
     private static (int RemovedMovies, int RemovedDirs) DeduplicateMovies(List<SourceTier> tiers, bool qualityLanguageFirst, ILogger? logger)
     {
         var seenMovies = new Dictionary<string, (string Dir, SourceTier Tier, int Score)>(StringComparer.OrdinalIgnoreCase);
@@ -146,7 +124,8 @@ public static partial class CrossSourceDeduplicator
 
             foreach (var dir in Directory.GetDirectories(tier.MoviesDir))
             {
-                var hasStrm = Directory.EnumerateFiles(dir, "*.strm", SearchOption.TopDirectoryOnly).Any();
+                var hasStrm = Directory.EnumerateFiles(dir, "*.strm", SearchOption.TopDirectoryOnly)
+                    .Any(f => !IsTrailerStrm(f));
                 var hasRealVideo = Directory.EnumerateFiles(dir, "*.*", SearchOption.TopDirectoryOnly)
                     .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
 
@@ -253,8 +232,9 @@ public static partial class CrossSourceDeduplicator
                     removedEps += DeduplicateEpisodesWithinFolder(episodes, logger);
                 }
 
-                var hasRealVideos = tier.IsReadOnly || Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
-                    .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
+                var hasRealVideos = episodes.Values.SelectMany(v => v).Any(f => VideoExtensions.Contains(Path.GetExtension(f)))
+                    || Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+                        .Any(f => VideoExtensions.Contains(Path.GetExtension(f)));
                 candidates.Add(new SeriesCandidate(
                     dir,
                     tier,
@@ -328,7 +308,7 @@ public static partial class CrossSourceDeduplicator
 
             foreach (var loser in ranked.Skip(1))
             {
-                if (loser.Tier.IsReadOnly && loser.HasRealVideos)
+                if (loser.Tier.IsReadOnly)
                 {
                     foreach (var epKey in loser.Episodes.Keys) masterEpisodes.Add(epKey);
                     continue;
@@ -362,9 +342,15 @@ public static partial class CrossSourceDeduplicator
 
                     if (masterEpisodes.Contains(epKey))
                     {
+                        var canReplaceMaster = !master.Tier.IsReadOnly || master.Tier.AllowGapFillMerge;
+                        if (TryUpgradeDuplicateEpisode(master.Episodes, epKey, strmFiles, canReplaceMaster, qualityLanguageFirst, logger))
+                        {
+                            mergedEps++;
+                        }
+
                         foreach (var f in strmFiles)
                         {
-                            DeleteStrmAndNfo(f, logger);
+                            if (File.Exists(f)) DeleteStrmAndNfo(f, logger);
                             removedEps++;
                         }
                     }
@@ -463,7 +449,7 @@ public static partial class CrossSourceDeduplicator
         if (qualityLanguageFirst)
         {
             return group
-                .OrderByDescending(c => c.Tier.IsReadOnly && c.HasRealVideos)
+                .OrderByDescending(c => c.Tier.IsReadOnly && (c.HasRealVideos || c.Tier.AllowGapFillMerge))
                 .ThenByDescending(c => c.QualityScore)
                 .ThenBy(c => c.Tier.Priority)
                 .ThenByDescending(c => c.Episodes.Count)
@@ -475,7 +461,7 @@ public static partial class CrossSourceDeduplicator
         }
 
         return group
-            .OrderByDescending(c => c.Tier.IsReadOnly && c.HasRealVideos)
+            .OrderByDescending(c => c.Tier.IsReadOnly && (c.HasRealVideos || c.Tier.AllowGapFillMerge))
             .ThenBy(c => c.Tier.Priority)
             .ThenByDescending(c => c.Episodes.Count)
             .ThenByDescending(c => c.QualityScore)

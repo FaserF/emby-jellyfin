@@ -213,6 +213,11 @@ internal sealed partial class SiloApiAdapter
                     break;
                 }
             }
+
+            if (wantMovies && string.IsNullOrWhiteSpace(searchTerm) && !limit.HasValue)
+            {
+                await EnrichMovieStreamsAsync(baseUrl, token, profile.SiloProfileId, results, cancellationToken).ConfigureAwait(false);
+            }
             return results;
         }
 
@@ -293,6 +298,11 @@ internal sealed partial class SiloApiAdapter
         {
             _logger.LogInformation("Silo language filter ({Allowed}): kept {Kept}, excluded {Excluded} items.",
                 profile.AllowedAudioLanguages, results.Count, filteredCount);
+        }
+
+        if (wantMovies && string.IsNullOrWhiteSpace(searchTerm) && !limit.HasValue)
+        {
+            await EnrichMovieStreamsAsync(baseUrl, token, profile.SiloProfileId, results, cancellationToken).ConfigureAwait(false);
         }
 
         return results;
