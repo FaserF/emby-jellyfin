@@ -198,4 +198,38 @@ public class MultiServerConfigTests
             if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
         }
     }
+
+    [Fact]
+    public void CrossSourceDeduplicator_ShouldIgnoreNestedTrackTitlesAndConflictingStrongIds()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "emby-dedup-track-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var erisMovies = Path.Combine(tmp, "emby", "profiles", "eris", "movies");
+            var m1 = Path.Combine(erisMovies, "Mayday (2026) [tmdbid-1137844]");
+            var m2 = Path.Combine(erisMovies, "Shang-Chi (2021) [tmdbid-566525]");
+            Directory.CreateDirectory(m1);
+            Directory.CreateDirectory(m2);
+            File.WriteAllText(Path.Combine(m1, "m1.strm"), "https://eris/1");
+            File.WriteAllText(Path.Combine(m1, "movie.nfo"), "<movie><title>Mayday</title><tmdbid>1137844</tmdbid><fileinfo><streamdetails><audio><language>en</language><title>ATSC A/52B</title></audio><subtitle><language>en</language><title>SUBRIP</title></subtitle></streamdetails></fileinfo></movie>");
+            File.WriteAllText(Path.Combine(m2, "m2.strm"), "https://eris/2");
+            File.WriteAllText(Path.Combine(m2, "movie.nfo"), "<movie><title>Shang-Chi</title><tmdbid>566525</tmdbid><fileinfo><streamdetails><video><height>2160</height></video><audio><language>en</language><title>ATSC A/52B</title></audio><subtitle><language>en</language><title>SUBRIP</title></subtitle></streamdetails></fileinfo></movie>");
+
+            var keys1 = Common.CrossSourceDeduplicator.ExtractIdentityKeys(m1, isMovie: true);
+            keys1.Should().NotContain(k => k.Contains("subrip", StringComparison.OrdinalIgnoreCase));
+            keys1.Should().NotContain(k => k.Contains("atsc", StringComparison.OrdinalIgnoreCase));
+
+            var cfg = new PluginConfiguration { StrmLibraryPath = Path.Combine(tmp, "emby"), StreamHubRootPath = Path.Combine(tmp, "hub"), DedupPriorityMode = "QualityLanguageFirst" };
+            var profiles = new List<EmbyServerProfile> { new() { Id = "eris", Name = "Eris", Priority = 20, LibraryMode = ProfileLibraryMode.Dedicated, Enabled = true, EnableLibraryFederation = true } };
+            var summary = Common.CrossSourceDeduplicator.Run(cfg, profiles, Array.Empty<string>(), Array.Empty<string>());
+
+            summary.RemovedMovies.Should().Be(0);
+            Directory.Exists(m1).Should().BeTrue();
+            Directory.Exists(m2).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
 }

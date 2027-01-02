@@ -114,7 +114,7 @@ public static partial class CrossSourceDeduplicator
 
     private static (int RemovedMovies, int RemovedDirs) DeduplicateMovies(List<SourceTier> tiers, bool qualityLanguageFirst, ILogger? logger)
     {
-        var seenMovies = new Dictionary<string, (string Dir, SourceTier Tier, int Score)>(StringComparer.OrdinalIgnoreCase);
+        var seenMovies = new Dictionary<string, (string Dir, SourceTier Tier, int Score, List<string> Keys)>(StringComparer.OrdinalIgnoreCase);
         var removedMovies = 0;
         var removedDirs = 0;
 
@@ -134,10 +134,10 @@ public static partial class CrossSourceDeduplicator
                 var keys = ExtractIdentityKeys(dir, isMovie: true);
                 var score = ScoreDirectoryNfo(dir);
                 if (Path.GetFileName(dir).Contains("[tmdbid-", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(dir).Contains("[EmbyMovie-movie-tmdb-", StringComparison.OrdinalIgnoreCase)) score += 50;
-                (string Dir, SourceTier Tier, int Score)? existing = null;
+                (string Dir, SourceTier Tier, int Score, List<string> Keys)? existing = null;
                 foreach (var k in keys)
                 {
-                    if (seenMovies.TryGetValue(k, out var hit))
+                    if (seenMovies.TryGetValue(k, out var hit) && !HaveConflictingStrongIds(keys, hit.Keys))
                     {
                         existing = hit;
                         break;
@@ -188,7 +188,7 @@ public static partial class CrossSourceDeduplicator
 
                 foreach (var k in keys)
                 {
-                    seenMovies[k] = (dir, tier, score);
+                    seenMovies[k] = (dir, tier, score, keys);
                 }
             }
         }

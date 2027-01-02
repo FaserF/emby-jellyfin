@@ -16,6 +16,7 @@ public static partial class CrossSourceDeduplicator
     private static readonly Regex NfoTmdbRegex = new(@"<(?:tmdbid|uniqueid[^>]+type=""tmdb""[^>]*)>\s*(\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoTvdbRegex = new(@"<(?:tvdbid|uniqueid[^>]+type=""tvdb""[^>]*)>\s*(\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoImdbRegex = new(@"<(?:imdbid|imdb|uniqueid[^>]+type=""imdb""[^>]*)>\s*(tt\d+)\s*</", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NfoIgnoredBlocksRegex = new(@"<(?:fileinfo|streamdetails|actor|audio|subtitle|video|credits|director)\b[\s\S]*?</(?:fileinfo|streamdetails|actor|audio|subtitle|video|credits|director)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoTitleRegex = new(@"<(?:title|originaltitle)>\s*([^<]+?)\s*</(?:title|originaltitle)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoAudioBlockRegex = new(@"<audio>([\s\S]*?)</audio>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex NfoLangTagRegex = new(@"<language>\s*([^<\s]+)\s*</language>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -280,7 +281,9 @@ public static partial class CrossSourceDeduplicator
                     var nImdb = NfoImdbRegex.Match(xml);
                     if (nImdb.Success) keys.Add($"imdb:{nImdb.Groups[1].Value.ToLowerInvariant()}");
 
-                    foreach (Match tm in NfoTitleRegex.Matches(xml))
+                    // Strip nested <fileinfo>/<audio>/<subtitle>/<video>/<actor> blocks so track titles like "SUBRIP" or "Forced" never become media identity keys.
+                    var topLevelXml = NfoIgnoredBlocksRegex.Replace(xml, string.Empty);
+                    foreach (Match tm in NfoTitleRegex.Matches(topLevelXml))
                     {
                         AddTitleKeys(keys, tm.Groups[1].Value, isMovie, year);
                     }
@@ -311,7 +314,22 @@ public static partial class CrossSourceDeduplicator
         }
     }
 
-    private static bool IsStreamHubPath(string path, string streamHubRoot)
+    internal static bool HaveConflictingStrongIds(IReadOnlyCollection<string> keysA, IReadOnlyCollection<string> keysB)
+    {
+        foreach (var prefix in new[] { "tmdb:", "tvdb:", "imdb:" })
+        {
+            var setA = keysA.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var setB = keysB.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (setA.Count > 0 && setB.Count > 0 && !setA.Overlaps(setB))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool IsStreamHubPath(string path, string streamHubRoot)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
