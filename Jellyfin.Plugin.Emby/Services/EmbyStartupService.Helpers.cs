@@ -309,7 +309,9 @@ public partial class EmbyStartupService
             }
 
             var current = (user.GetPreference(PreferenceKind.EnabledFolders) ?? Array.Empty<string>()).ToList();
-            var existing = new HashSet<string>(current, StringComparer.OrdinalIgnoreCase);
+            var existing = new HashSet<string>(
+                current.Select(x => Guid.TryParse(x, out var g) ? g.ToString("N") : x.Trim()),
+                StringComparer.OrdinalIgnoreCase);
             var added = 0;
             foreach (var fid in embyFolderIds)
             {
