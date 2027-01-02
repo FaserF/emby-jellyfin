@@ -100,10 +100,10 @@ public class EmbyMediaSegmentProvider : IMediaSegmentProvider
                     var existing = _chapterRepository.GetChapters(item.Id);
                     if (existing == null || existing.Count == 0)
                     {
-                        var chapters = embyItem.Chapters.Select(c => new ChapterInfo
+                        var chapters = Common.EmbyNfoFormatter.DeduplicateChapters(embyItem.Chapters).Select(c => new ChapterInfo
                         {
                             StartPositionTicks = c.StartPositionTicks,
-                            Name = string.IsNullOrWhiteSpace(c.Name) ? (c.MarkerType ?? "Chapter") : c.Name
+                            Name = string.IsNullOrWhiteSpace(c.Name) ? (c.MarkerType ?? "Chapter") : c.Name.Trim()
                         }).ToList();
                         _chapterRepository.SaveChapters(item.Id, chapters);
                     }

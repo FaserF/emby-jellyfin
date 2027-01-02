@@ -161,4 +161,44 @@ public class EmbyEpisodeRepairTests : IDisposable
         var doc = XDocument.Load(movieNfo);
         Assert.Equal("Some Movie", doc.Root?.Element("title")?.Value);
     }
+
+    [Fact]
+    public void DeduplicateChapters_AndRepairNfo_RemovesRepeatedChapterEntries()
+    {
+        var input = new List<Jellyfin.Plugin.Emby.Models.EmbyChapterDto>
+        {
+            new() { Name = "Kapitel 1", StartPositionTicks = 0 },
+            new() { Name = "Kapitel 2", StartPositionTicks = 0 },
+            new() { Name = "Kapitel 2", StartPositionTicks = 0 },
+            new() { Name = "Kapitel 2", StartPositionTicks = 0 },
+            new() { Name = "Kapitel 3", StartPositionTicks = 6_000_000_000 },
+            new() { Name = "Kapitel 3", StartPositionTicks = 6_000_000_000 },
+            new() { Name = null, StartPositionTicks = 9_000_000_000 },
+        };
+
+        var dedup = EmbyNfoFormatter.DeduplicateChapters(input);
+        Assert.Equal(4, dedup.Count);
+        Assert.Equal("Kapitel 1", dedup[0].Name);
+        Assert.Equal("Kapitel 2", dedup[1].Name);
+        Assert.Equal("Kapitel 3", dedup[2].Name);
+        Assert.Equal(9_000_000_000, dedup[3].StartPositionTicks);
+
+        var epNfo = Path.Combine(_tempDir, "ep.nfo");
+        File.WriteAllText(
+            epNfo,
+            "<episodedetails><title>The Hammer</title><season>6</season><episode>2</episode><chapters>"
+            + "<chapter><name>Kapitel 1</name><startpositionticks>0</startpositionticks></chapter>"
+            + "<chapter><name>Kapitel 2</name><startpositionticks>0</startpositionticks></chapter>"
+            + "<chapter><name>Kapitel 2</name><startpositionticks>0</startpositionticks></chapter>"
+            + "<chapter><name>Kapitel 3</name><startpositionticks>6000000000</startpositionticks></chapter>"
+            + "</chapters></episodedetails>");
+
+        var (changed, _, _) = EmbyLibraryRepairHelper.RepairEpisodeNfo(epNfo, 6, 2);
+        Assert.True(changed);
+        var doc = XDocument.Load(epNfo);
+        Assert.Equal(3, doc.Root?.Element("chapters")?.Elements("chapter").Count());
+
+        var (changedAgain, _, _) = EmbyLibraryRepairHelper.RepairEpisodeNfo(epNfo, 6, 2);
+        Assert.False(changedAgain);
+    }
 }

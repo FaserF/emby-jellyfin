@@ -293,6 +293,11 @@ public static class EmbyLibraryRepairHelper
                 changed = true;
             }
 
+            if (DeduplicateNfoChapters(root))
+            {
+                changed = true;
+            }
+
             if (changed)
             {
                 var updated = (doc.Declaration?.ToString() ?? "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>")
@@ -327,29 +332,67 @@ public static class EmbyLibraryRepairHelper
                 return 0;
             }
 
+            var changed = DeduplicateNfoChapters(root);
             var titleEl = root.Element("title");
-            if (titleEl == null || string.IsNullOrWhiteSpace(titleEl.Value))
+            if (titleEl != null && !string.IsNullOrWhiteSpace(titleEl.Value))
+            {
+                var cleaned = EmbyNfoFormatter.CleanTitle(titleEl.Value);
+                if (!string.Equals(cleaned, titleEl.Value.Trim(), StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(cleaned))
+                {
+                    titleEl.Value = cleaned;
+                    changed = true;
+                }
+            }
+
+            if (!changed)
             {
                 return 0;
             }
 
-            var cleaned = EmbyNfoFormatter.CleanTitle(titleEl.Value);
-            if (string.Equals(cleaned, titleEl.Value.Trim(), StringComparison.Ordinal) || string.IsNullOrWhiteSpace(cleaned))
-            {
-                return 0;
-            }
-
-            titleEl.Value = cleaned;
             var updated = (doc.Declaration?.ToString() ?? "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>")
                 + Environment.NewLine + doc;
             File.WriteAllText(nfoPath, updated, new UTF8Encoding(false));
-            logger?.LogDebug("Repaired movie NFO title {Path} -> {Title}", nfoPath, cleaned);
+            logger?.LogDebug("Repaired movie NFO {Path}", nfoPath);
             return 1;
         }
         catch (Exception ex) when (ex is IOException or System.Xml.XmlException)
         {
             return 0;
         }
+    }
+
+    internal static bool DeduplicateNfoChapters(XElement root)
+    {
+        var chaptersEl = root.Element("chapters");
+        if (chaptersEl == null)
+        {
+            return false;
+        }
+
+        var seen = new HashSet<(long Ticks, string Name)>();
+        var toRemove = new List<XElement>();
+        foreach (var ch in chaptersEl.Elements("chapter"))
+        {
+            var ticksRaw = ch.Element("startpositionticks")?.Value?.Trim();
+            _ = long.TryParse(ticksRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks);
+            var name = ch.Element("name")?.Value?.Trim() ?? string.Empty;
+            if (!seen.Add((ticks, name)))
+            {
+                toRemove.Add(ch);
+            }
+        }
+
+        if (toRemove.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var dup in toRemove)
+        {
+            dup.Remove();
+        }
+
+        return true;
     }
 
     private static (bool Changed, string? Title, string? TvdbId) ReadEpisodeNfoMeta(string nfoPath)

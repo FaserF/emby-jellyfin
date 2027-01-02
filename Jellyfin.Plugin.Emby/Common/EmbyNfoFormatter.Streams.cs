@@ -140,10 +140,11 @@ public static partial class EmbyNfoFormatter
             sb.AppendLine("  </fileinfo>");
         }
 
-        if (item.Chapters != null && item.Chapters.Count > 0)
+        var dedupChapters = DeduplicateChapters(item.Chapters);
+        if (dedupChapters.Count > 0)
         {
             sb.AppendLine("  <chapters>");
-            foreach (var ch in item.Chapters)
+            foreach (var ch in dedupChapters)
             {
                 sb.AppendLine("    <chapter>");
                 if (!string.IsNullOrWhiteSpace(ch.Name))
@@ -155,5 +156,26 @@ public static partial class EmbyNfoFormatter
             }
             sb.AppendLine("  </chapters>");
         }
+    }
+
+    public static List<EmbyChapterDto> DeduplicateChapters(IReadOnlyList<EmbyChapterDto>? chapters)
+    {
+        var result = new List<EmbyChapterDto>();
+        if (chapters == null || chapters.Count == 0)
+        {
+            return result;
+        }
+
+        var seen = new HashSet<(long Ticks, string Name)>();
+        foreach (var ch in chapters)
+        {
+            var name = ch.Name?.Trim() ?? string.Empty;
+            if (seen.Add((ch.StartPositionTicks, name)))
+            {
+                result.Add(ch);
+            }
+        }
+
+        return result;
     }
 }
